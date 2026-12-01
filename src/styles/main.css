@@ -1,0 +1,5 @@
+/* Load shared foundations first, followed by each screen's styles. */
+@import url("./base.css");
+@import url("./layout.css");
+@import url("./views/attendance.css");
+@import url("./views/timetable.css");

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#030807">
+  <title>Bunkish · Attendance Preview</title>
+  <link rel="stylesheet" href="src/styles/main.css">
+  <script type="module" src="src/scripts/app.js"></script>
+</head>
+<body>
+  <template data-partial="src/components/icons.html"></template>
+
+  <div class="app-shell">
+    <p class="loading-status" role="status">Loading Bunkish…</p>
+    <template data-partial="src/components/header.html"></template>
+    <template data-partial="src/views/attendance.html"></template>
+    <template data-partial="src/views/timetable.html"></template>
+    <template data-partial="src/components/navigation.html"></template>
+  </div>
+
+  <noscript>Enable JavaScript to load Bunkish’s screens.</noscript>
+</body>
+</html>

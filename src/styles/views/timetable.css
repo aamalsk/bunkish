@@ -1,0 +1,546 @@
+.timetable-view {
+  padding: 32px 18px 30px;
+}
+
+.timetable-empty {
+  min-height: clamp(400px, 51.5svh, 508px);
+  margin-top: 56px;
+  padding: 48px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border-radius: 14px;
+}
+
+.empty-calendar {
+  width: 68px;
+  height: 68px;
+  color: var(--green);
+  stroke-width: 3.5;
+}
+
+.timetable-empty h3 {
+  margin-top: 28px;
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 31px;
+  letter-spacing: -.5px;
+}
+
+.timetable-empty p {
+  margin-top: 14px;
+  color: #c0c5c2;
+  font-size: 17px;
+  line-height: 25px;
+}
+
+@media (max-width: 380px) {
+  .timetable-view {
+    padding-inline: 16px;
+  }
+  .timetable-empty {
+    padding-inline: 16px;
+  }
+  .timetable-empty h3 {
+    font-size: 23px;
+  }
+  .timetable-empty p {
+    font-size: 15px;
+  }
+  .setup-timetable {
+    font-size: 17px;
+  }
+}
+
+/* Timetable workflow: subjects, daily classes, and review. */
+.timetable-title {
+  margin-left: 4px;
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -.6px;
+}
+
+:where(.timetable-view button, .timetable-view input, .timetable-view select) {
+  font: inherit;
+}
+
+.timetable-view button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.timetable-view button:focus-visible,
+.timetable-view input:focus-visible,
+.timetable-view select:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+
+.timetable-view button:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.primary-button, .outline-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  border-radius: 16px;
+  padding: 11px 16px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.primary-button {
+  border: 1px solid transparent;
+  background: linear-gradient(110deg, #00efaa, #00dfb0);
+  color: #001e15;
+}
+
+.outline-button {
+  border: 1px solid #00c58c;
+  background: transparent;
+  color: var(--green);
+}
+
+.timetable-empty .setup-timetable {
+  width: min(100%, 276px);
+  margin-top: 36px;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.workflow-active {
+  padding: 24px 18px 34px;
+}
+
+.workflow-heading, .saved-heading {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-height: 46px;
+  margin: 0 4px;
+}
+
+.workflow-heading h2 {
+  flex: 1;
+  font-size: 25px;
+  line-height: 32px;
+  letter-spacing: -.5px;
+}
+
+.saved-heading {
+  justify-content: space-between;
+  margin: 0;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  color: var(--green);
+  background: transparent;
+}
+
+.more-button {
+  color: #f1f3f2;
+}
+
+.workflow-description {
+  margin: 24px 6px 28px;
+  color: #b9c0bc;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.subject-list {
+  display: grid;
+  gap: 14px;
+}
+
+.subject-item {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 4px 7px 4px 10px;
+}
+
+.subject-edit {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 22px;
+  padding: 0;
+  text-align: left;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+
+.subject-edit > span:last-child {
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  line-height: 23px;
+}
+
+.subject-edit .subject-icon {
+  width: 44px;
+  height: 44px;
+  background: #00251b8c;
+}
+
+.subject-edit .subject-icon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.remove-subject {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #c9d0cc;
+}
+
+.remove-subject svg {
+  width: 18px;
+  height: 18px;
+}
+
+.add-subject {
+  margin-top: 24px;
+  font-size: 16px;
+}
+
+.workflow-next {
+  margin-top: 76px;
+}
+
+.day-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin: 34px 0 22px;
+}
+
+.day-tab {
+  min-width: 0;
+  height: 42px;
+  border: 1px solid #28352d;
+  border-radius: 16px;
+  color: #d4dad6;
+  background: transparent;
+  padding: 0;
+  font-size: 15px;
+}
+
+.day-tab.selected {
+  border-color: transparent;
+  background: linear-gradient(110deg, #00efaa, #00dfb0);
+  color: #002117;
+  font-weight: 600;
+}
+
+.day-schedule {
+  padding: 18px 16px 16px;
+  border-radius: 14px;
+}
+
+.schedule-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.schedule-card-heading h3 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.schedule-card-heading > span {
+  color: #aab4ad;
+  font-size: 14px;
+}
+
+.schedule-classes {
+  display: grid;
+  gap: 14px;
+}
+
+.schedule-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.class-time {
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  color: #ccd3ce;
+  background: transparent;
+  text-align: left;
+  line-height: 23px;
+  font-size: 14px;
+}
+
+.schedule-subject {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 54px;
+  padding: 8px 13px;
+  border: 1px solid #34483b;
+  border-radius: 13px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.schedule-subject > svg:first-child {
+  width: 24px;
+  height: 24px;
+  color: var(--green);
+}
+
+.schedule-subject > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.schedule-subject > svg:last-child {
+  width: 15px;
+  height: 15px;
+}
+
+.add-class {
+  min-height: 40px;
+  margin-top: 18px;
+  font-size: 14px;
+  border-color: #26513d;
+}
+
+.add-class svg {
+  width: 18px;
+  height: 18px;
+}
+
+.schedule-actions {
+  display: grid;
+  grid-template-columns: .9fr 1.1fr;
+  gap: 16px;
+  margin: 26px 6px 0;
+}
+
+.schedule-actions > button {
+  padding-inline: 10px;
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.schedule-actions > .outline-button {
+  color: #e2e8e3;
+}
+
+.review-days {
+  display: grid;
+  gap: 14px;
+}
+
+.review-day {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 60px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.review-day > svg:first-child {
+  width: 26px;
+  height: 26px;
+  color: var(--green);
+}
+
+.review-day strong {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.review-day span {
+  color: #b0bbb3;
+  font-size: 13px;
+}
+
+.review-day > svg:last-child {
+  width: 16px;
+  height: 16px;
+}
+
+.workflow-save {
+  margin-top: 120px;
+}
+
+.empty-day {
+  color: var(--muted);
+  padding: 24px 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.timetable-notice {
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid #23513a;
+  border-radius: 12px;
+  color: #bdd9c8;
+  background: #062317;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.timetable-dialog {
+  width: min(92vw, 410px);
+  max-height: 85svh;
+  padding: 22px;
+  border: 1px solid #365241;
+  border-radius: 18px;
+  color: #f6f6f6;
+  background: #07130d;
+}
+
+.timetable-dialog::backdrop {
+  background: #000b;
+  backdrop-filter: blur(5px);
+}
+
+.timetable-dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.timetable-dialog-heading > button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #d7e4db;
+  font-size: 28px;
+}
+
+.timetable-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0;
+  color: #c0ccc4;
+  font-size: 14px;
+}
+
+.timetable-dialog input, .timetable-dialog select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px;
+  border: 1px solid #385641;
+  border-radius: 10px;
+  background: #06100a;
+  color: #f5f7f6;
+  font-size: 16px;
+}
+
+.timetable-dialog p {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.time-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.timetable-dialog .checkbox-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+
+.checkbox-label input {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  accent-color: var(--green);
+}
+
+.danger-button {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  margin-top: 16px;
+  border: 1px solid #784049;
+  border-radius: 12px;
+  color: #ff9fa9;
+  background: transparent;
+}
+
+.form-error {
+  color: #ff9fa9;
+  margin-top: 16px;
+}
+
+.timetable-menu {
+  display: grid;
+  gap: 8px;
+}
+
+.timetable-menu > button {
+  min-height: 48px;
+  padding: 12px;
+  border: 1px solid #2c4936;
+  border-radius: 10px;
+  color: #d9e7de;
+  background: transparent;
+  text-align: left;
+}
+
+@media (max-width: 380px) {
+  .workflow-heading { gap: 12px; }
+  .subject-edit { gap: 12px; }
+  .subject-edit > span:last-child { font-size: 15px; }
+  .schedule-row { grid-template-columns: 74px minmax(0, 1fr); gap: 8px; }
+  .schedule-subject { gap: 9px; padding-inline: 9px; }
+  .schedule-subject > span { font-size: 12px; }
+  .class-time { font-size: 12px; }
+  .review-day { gap: 14px; }
+}
