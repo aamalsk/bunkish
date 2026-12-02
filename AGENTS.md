@@ -5,3 +5,15 @@ The `README.md` is maintained manually by the project owner. AI agents must not 
 ## Screen Compatibility
 
 The current target screen size for development and testing is 444 × 985 pixels. However, Bunkish aims to remain responsive and compatible with a wide range of mobile devices and screen sizes.
+
+## Codebase consistency
+
+- Inspect relevant existing implementations before writing code.
+- Match existing naming conventions, formatting, architecture, and coding patterns.
+- Reuse existing utilities and components wherever possible.
+- Keep changes minimal and limited to the requested functionality.
+- Do not introduce new dependencies or architectural patterns without approval.
+- Do not refactor unrelated code.
+- Preserve existing behaviour and backward compatibility.
+- Run relevant tests and review the final diff.
+- Do not commit or push changes without explicit permission.
