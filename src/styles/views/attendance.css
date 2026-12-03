@@ -353,14 +353,45 @@ dd {
 }
 
 .setup-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: calc(95px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(calc(100% - 28px), 416px);
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  margin-bottom: 14px;
   border-color: #1f4d3b;
-  background: linear-gradient(120deg, #07221799, #08120e99);
+  background: linear-gradient(120deg, #072217f2, #08120ef5);
+  box-shadow: 0 10px 28px #00000099;
+  backdrop-filter: blur(8px);
+}
+
+.setup-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.setup-prompt-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #2b4438;
+  border-radius: 10px;
+  background: #08150f;
+  color: #c9d0cc;
+}
+
+.setup-prompt-close svg {
+  width: 16px;
+  height: 16px;
 }
 
 .setup-prompt-copy {

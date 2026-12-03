@@ -26,6 +26,7 @@ export function setupAttendance(
     attendance: null,
     active: 'attendance',
     message: '',
+    promptDismissed: false,
     timer: null,
   };
 
@@ -52,7 +53,10 @@ export function setupAttendance(
     const notice = state.message
       ? `<p class="timetable-notice" role="status">${escapeHtml(state.message)}</p>`
       : '';
-    content.innerHTML = `${notice}${renderAttendance(state.timetable, state.attendance, now(), { previewMarkup })}`;
+    content.innerHTML = `${notice}${renderAttendance(state.timetable, state.attendance, now(), {
+      previewMarkup,
+      showSetupPrompt: !state.promptDismissed,
+    })}`;
   }
 
   function openClassPopup(classId) {
@@ -88,6 +92,9 @@ export function setupAttendance(
     const action = button.dataset.action;
     if (action === 'open-timetable') {
       onOpenTimetable();
+    } else if (action === 'dismiss-setup-prompt') {
+      state.promptDismissed = true;
+      render();
     } else if (action === 'inspect-class') {
       openClassPopup(button.dataset.id);
     }

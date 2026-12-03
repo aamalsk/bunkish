@@ -14,6 +14,10 @@ function memoryStorage() {
 }
 function sample() {
   const data = newTimetable();
+  data.subjects = [
+    { id: 'subject-1', name: 'Data Structures', icon: 'code' },
+    { id: 'subject-2', name: 'Database Systems', icon: 'database' },
+  ];
   data.days.Monday = defaultClasses(data.subjects);
   data.savedAt = new Date().toISOString();
   return data;
@@ -71,5 +75,7 @@ test('invalid or unsupported files cannot become saved timetables', async () => 
   const plugin = { read: async () => ({ connected: true, json: '{broken' }) };
   const storage = createTimetableStorage({ platform: 'android', plugin, local });
   await assert.rejects(storage.read(), SyntaxError);
-  await assert.rejects(storage.save(newTimetable()), /at least one class/);
+  const noClasses = sample();
+  noClasses.days.Monday = [];
+  await assert.rejects(storage.save(noClasses), /at least one class/);
 });

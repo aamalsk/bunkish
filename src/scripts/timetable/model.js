@@ -9,10 +9,7 @@ export function clone(value) {
 export function newTimetable() {
   return {
     schemaVersion: SCHEMA_VERSION,
-    subjects: [
-      'Data Structures', 'Database Systems', 'Business Communication',
-      'Discrete Mathematics', 'Computer Networks', 'Operating Systems',
-    ].map((name, index) => ({ id: `subject-${index + 1}`, name, icon: ICONS[index] })),
+    subjects: [],
     days: Object.fromEntries(DAYS.map(day => [day, []])),
     savedAt: null,
   };

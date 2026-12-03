@@ -126,13 +126,21 @@ export function renderSetupPromptBanner() {
       <h2>Ready to track your real classes?</h2>
       <p class="muted">Add your weekly timetable to see live subject stats and your safe bunk margin.</p>
     </div>
-    <button type="button" class="setup-prompt-button" data-action="open-timetable">${icon('calendar-add')}Add Timetable</button>
+    <div class="setup-prompt-actions">
+      <button type="button" class="setup-prompt-button" data-action="open-timetable">${icon('calendar-add')}Add Timetable</button>
+      <button type="button" class="setup-prompt-close" data-action="dismiss-setup-prompt" aria-label="Dismiss timetable prompt">${icon('close')}</button>
+    </div>
   </section>`;
 }
 
-export function renderAttendance(timetable, attendance, now = new Date(), { previewMarkup = '' } = {}) {
+export function renderAttendance(
+  timetable,
+  attendance,
+  now = new Date(),
+  { previewMarkup = '', showSetupPrompt = true } = {},
+) {
   if (!timetable) {
-    return `${renderSetupPromptBanner()}${previewMarkup}`;
+    return `${previewMarkup}${showSetupPrompt ? renderSetupPromptBanner() : ''}`;
   }
 
   const target = selectOverviewTarget(timetable, now);

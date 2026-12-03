@@ -105,6 +105,18 @@ test('attendance shows preview with setup encouragement until timetable is added
   assert.ok(app.content.innerHTML.includes('Preview Static'));
   assert.ok(app.content.innerHTML.includes('Add Timetable'));
 
+  await app.click('dismiss-setup-prompt');
+  assert.ok(app.content.innerHTML.includes('Preview Static'));
+  assert.equal(app.content.innerHTML.includes('Add Timetable'), false);
+});
+
+test('attendance setup prompt navigates to timetable when clicked', async () => {
+  let openedTimetable = false;
+  const app = screen({
+    now: () => new Date(2026, 11, 2, 10, 15),
+    onOpenTimetable: () => { openedTimetable = true; },
+  });
+  await app.ready;
   await app.click('open-timetable');
   assert.equal(openedTimetable, true);
 });

@@ -194,10 +194,7 @@ export function setupTimetable(
     }
     if (name === 'subjects-next') {
       if (!state.data.subjects.length) throw new Error('Add at least one subject to continue.');
-      if (!state.initializedSchedule) {
-        DAYS.forEach(day => { state.data.days[day] = defaultClasses(state.data.subjects).slice(0, day === 'Saturday' ? 4 : 6); });
-        state.initializedSchedule = true;
-      }
+      state.initializedSchedule = true;
       go('schedule');
     }
     if (name === 'day') go('schedule', button.dataset.day);

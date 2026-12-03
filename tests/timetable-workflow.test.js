@@ -31,8 +31,15 @@ test('setup, subject editing, scheduling, copying, saving, restarting, and later
   await storage.connect();
 
   const data = newTimetable();
-  data.subjects[2].name = 'Professional Communication';
-  data.subjects.push({ id: newId(), name: 'Economics', icon: 'chart' });
+  data.subjects = [
+    { id: 'subject-1', name: 'Data Structures', icon: 'code' },
+    { id: 'subject-2', name: 'Database Systems', icon: 'database' },
+    { id: 'subject-3', name: 'Professional Communication', icon: 'calendar-check' },
+    { id: 'subject-4', name: 'Discrete Mathematics', icon: 'sigma' },
+    { id: 'subject-5', name: 'Computer Networks', icon: 'chart' },
+    { id: 'subject-6', name: 'Operating Systems', icon: 'sliders' },
+    { id: newId(), name: 'Economics', icon: 'chart' },
+  ];
   DAYS.forEach(day => { data.days[day] = defaultClasses(data.subjects); });
   removeSubject(data, data.subjects[5].id);
   data.days.Monday[0].start = '08:00';

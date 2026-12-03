@@ -8,6 +8,10 @@ import { renderSubjects, renderSchedule, renderReview } from '../src/scripts/tim
 
 export function scheduledTimetable() {
   const data = newTimetable();
+  data.subjects = [
+    'Data Structures', 'Database Systems', 'Business Communication',
+    'Discrete Mathematics', 'Computer Networks', 'Operating Systems',
+  ].map((name, index) => ({ id: `subject-${index + 1}`, name, icon: ['code', 'database', 'calendar-check', 'sigma', 'chart', 'sliders'][index] }));
   DAYS.forEach(day => { data.days[day] = defaultClasses(data.subjects); });
   return data;
 }
@@ -55,7 +59,7 @@ test('removing a subject removes its classes without leaving broken references',
 });
 
 test('subject editing rejects blank, long, and duplicate names', () => {
-  const data = newTimetable();
+  const data = scheduledTimetable();
   assert.equal(validateSubject('  New Subject  ', data.subjects), 'New Subject');
   assert.throws(() => validateSubject(' ', data.subjects), /subject name/);
   assert.throws(() => validateSubject('x'.repeat(81), data.subjects), /subject name/);
@@ -67,7 +71,9 @@ test('validation rejects unsupported, broken, empty, and duplicate data', () => 
   const data = scheduledTimetable();
   assert.throws(() => validateTimetable({ ...data, schemaVersion: 2 }), /unsupported/);
   assert.throws(() => validateTimetable({ ...data, days: {} }), /Invalid class list/);
-  assert.throws(() => validateTimetable(newTimetable()), /at least one class/);
+  const emptyClasses = scheduledTimetable();
+  DAYS.forEach(day => { emptyClasses.days[day] = []; });
+  assert.throws(() => validateTimetable(emptyClasses), /at least one class/);
   data.days.Tuesday[0].id = data.days.Monday[0].id;
   assert.throws(() => validateTimetable(data), /invalid class/);
 });
@@ -85,7 +91,7 @@ test('time formatting and ordering handle noon, midnight, and later classes', ()
   assert.equal(timeLabel('15:05'), '3:05 PM');
   assert.equal(minutes('23:59'), 1439);
   assert.ok(Number.isNaN(minutes('9:00')));
-  const entries = defaultClasses(newTimetable().subjects).reverse();
+  const entries = defaultClasses(scheduledTimetable().subjects).reverse();
   assert.equal(sortClasses(entries)[0].start, '09:00');
 });
 
