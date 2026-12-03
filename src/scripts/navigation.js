@@ -31,4 +31,6 @@ export function setupNavigation(root = document, browser = window, onNavigate = 
   buttons.forEach(button => {
     button.addEventListener('click', () => showView(button.dataset.view));
   });
+
+  return { showView };
 }

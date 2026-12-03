@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DAYS } from '../src/scripts/timetable/model.js';
+import {
+  ATTENDANCE_SCHEMA_VERSION,
+  computeSemesterStats,
+  computeSubjectStats,
+  getTodaySchedule,
+  markClassAttendance,
+  newAttendance,
+  resolveClassStatus,
+  safeBunkCount,
+  selectOverviewTarget,
+  validateAttendance,
+} from '../src/scripts/attendance/model.js';
+
+function sampleTimetable() {
+  const days = Object.fromEntries(DAYS.map(day => [day, []]));
+  // 2026-12-02 is a Wednesday
+  days.Wednesday = [
+    { id: 'c-bc', subjectId: 's-bc', start: '10:00', end: '11:00' },
+    { id: 'c-ec', subjectId: 's-ec', start: '11:10', end: '12:10' },
+    { id: 'c-fp', subjectId: 's-fp', start: '12:20', end: '13:30' },
+  ];
+  return {
+    schemaVersion: 1,
+    subjects: [
+      { id: 's-bc', name: 'Business Communication', icon: 'calendar-check' },
+      { id: 's-ec', name: 'Economics', icon: 'chart' },
+      { id: 's-fp', name: 'Fundamentals of programming', icon: 'code' },
+    ],
+    days,
+    savedAt: '2026-12-02T08:00:00.000Z',
+  };
+}
+
+test('selectOverviewTarget tracks current period, break-time next period, and post-day semester', () => {
+  const timetable = sampleTimetable();
+
+  const duringFirst = selectOverviewTarget(timetable, new Date(2026, 11, 2, 10, 30));
+  assert.equal(duringFirst.mode, 'subject');
+  assert.equal(duringFirst.status, 'current');
+  assert.equal(duringFirst.subject.name, 'Business Communication');
+
+  // Break from 11:00 to 11:09 shows next period (Economics)
+  const duringBreak = selectOverviewTarget(timetable, new Date(2026, 11, 2, 11, 5));
+  assert.equal(duringBreak.mode, 'subject');
+  assert.equal(duringBreak.status, 'next');
+  assert.equal(duringBreak.subject.name, 'Economics');
+
+  const duringSecond = selectOverviewTarget(timetable, new Date(2026, 11, 2, 11, 45));
+  assert.equal(duringSecond.mode, 'subject');
+  assert.equal(duringSecond.status, 'current');
+  assert.equal(duringSecond.subject.name, 'Economics');
+
+  const afterDay = selectOverviewTarget(timetable, new Date(2026, 11, 2, 13, 30));
+  assert.equal(afterDay.mode, 'semester');
+
+  // Sunday has no classes -> semester overview
+  const sunday = selectOverviewTarget(timetable, new Date(2026, 11, 6, 10, 30));
+  assert.equal(sunday.mode, 'semester');
+});
+
+test('unverified classes auto-populate as attended and safe bunk uses 75% threshold', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 2, 11, 15); // 10:00 and 11:10 started; 12:20 pending
+  let attendance = newAttendance('2026-12-02');
+
+  const schedule = getTodaySchedule(timetable, attendance, now);
+  assert.deepEqual(schedule.map(item => item.status), ['unverified', 'unverified', 'pending']);
+
+  // Unverified counts as attended by default -> 100%
+  const bcStats = computeSubjectStats(timetable, attendance, 's-bc', now);
+  assert.equal(bcStats.verified, 0);
+  assert.equal(bcStats.unverified, 1);
+  assert.equal(bcStats.absent, 0);
+  assert.equal(bcStats.percentage, 100);
+  assert.equal(bcStats.safeLeaveClasses, 0); // 1/1 -> 1/2 would be 50% < 75%
+
+  // Mark 4 consecutive classes verified -> can safely bunk 1 (4/5 = 80% >= 75%)
+  assert.equal(safeBunkCount(4, 4, 75), 1);
+  assert.equal(safeBunkCount(3, 4, 75), 0);
+  assert.equal(safeBunkCount(2, 4, 75), 0);
+
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'absent', now);
+  const absentStats = computeSubjectStats(timetable, attendance, 's-bc', now);
+  assert.equal(absentStats.absent, 1);
+  assert.equal(absentStats.percentage, 0);
+  assert.equal(absentStats.safe, false);
+
+  // Resetting back to unverified removes override and restores time-based status
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'unverified', now);
+  assert.equal(resolveClassStatus(timetable.days.Wednesday[0], '2026-12-02', attendance, now), 'unverified');
+});
+
+test('semester attendance deducts 0.5 days per missed session without double-counting', () => {
+  const timetable = sampleTimetable();
+  // Wednesday: 2 morning classes (10:00, 11:10) and 1 afternoon class (12:20)
+  const endOfDay = new Date(2026, 11, 2, 16, 0);
+  let attendance = newAttendance('2026-12-02');
+
+  // Missing 1 morning class -> loses 0.5 days (0.5 attended, 0.5 absent out of 1.0)
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'absent', endOfDay);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-ec', 'verified', endOfDay);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-fp', 'verified', endOfDay);
+  let sem = computeSemesterStats(timetable, attendance, endOfDay);
+  assert.equal(sem.totalDays, 1);
+  assert.equal(sem.attendedDays, 0.5);
+  assert.equal(sem.absentDays, 0.5);
+  assert.equal(sem.percentage, 50);
+
+  // Missing BOTH morning classes still only deducts 0.5 days
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-ec', 'absent', endOfDay);
+  sem = computeSemesterStats(timetable, attendance, endOfDay);
+  assert.equal(sem.absentDays, 0.5);
+  assert.equal(sem.attendedDays, 0.5);
+
+  // Missing morning AND afternoon deducts 1.0 full day
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-fp', 'absent', endOfDay);
+  sem = computeSemesterStats(timetable, attendance, endOfDay);
+  assert.equal(sem.absentDays, 1);
+  assert.equal(sem.attendedDays, 0);
+  assert.equal(sem.percentage, 0);
+});
+
+test('validateAttendance rejects unsupported schema or invalid status', () => {
+  assert.throws(() => validateAttendance({ schemaVersion: 99, startedOn: '2026-12-02', records: {}, updatedAt: null }));
+  assert.throws(() => validateAttendance({
+    schemaVersion: ATTENDANCE_SCHEMA_VERSION,
+    startedOn: '2026-12-02',
+    records: { '2026-12-02': { 'c-1': 'bogus' } },
+    updatedAt: null,
+  }));
+});

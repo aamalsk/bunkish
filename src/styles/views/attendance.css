@@ -340,3 +340,148 @@ dd {
     padding-left: 12px;
   }
 }
+
+#attendance-view button {
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#attendance-view button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.setup-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-color: #1f4d3b;
+  background: linear-gradient(120deg, #07221799, #08120e99);
+}
+
+.setup-prompt-copy {
+  min-width: 0;
+}
+
+.setup-prompt-copy h2 {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.setup-prompt-copy .muted {
+  font-size: 12px;
+  line-height: 17px;
+  margin-top: 3px;
+}
+
+.setup-prompt-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #00efaa, #00dfb0);
+  color: #001e15;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.setup-prompt-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.class-row-button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.class-status.unverified-status {
+  border-color: #3d4441;
+  background: #ffffff0d;
+  color: #d4d7d5;
+}
+
+.class-status.absent-status {
+  border-color: #6b2b34;
+  background: #3a0d144d;
+  color: #ff8a95;
+}
+
+.safe-badge.at-risk {
+  color: #ff8a95;
+  background: #3a0d144d;
+  border-color: #6b2b34;
+}
+
+.goal-margin.at-risk strong {
+  color: #ff8a95;
+}
+
+.attendance-popup-time {
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+.attendance-popup-time span {
+  color: #e4eae6;
+}
+
+.attendance-popup-stats {
+  margin: 0 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px 14px;
+  background: #06100a;
+}
+
+.attendance-popup-stats > div {
+  height: 40px;
+  font-size: 14px;
+}
+
+.attendance-popup-stats dd {
+  font-weight: 700;
+}
+
+.attendance-popup-stats dd.safe-value {
+  color: var(--green);
+}
+
+.attendance-popup-stats dd.risk-value {
+  color: #ff8a95;
+}
+
+.attendance-popup-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.attendance-popup-actions .primary-button,
+.attendance-popup-actions .outline-button,
+.attendance-popup-actions .danger-button {
+  margin-top: 0;
+  min-height: 46px;
+  font-size: 15px;
+}
+
+@media (max-width: 380px) {
+  .setup-prompt {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .setup-prompt-button {
+    justify-content: center;
+  }
+}

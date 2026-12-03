@@ -1,5 +1,6 @@
 <main id="attendance-view" aria-label="Attendance preview">
-  <section class="panel overview" aria-labelledby="subject-heading">
+  <div data-attendance-content>
+    <section class="panel overview" aria-labelledby="subject-heading">
     <div class="subject-heading">
       <p class="eyebrow">Subject attendance</p>
       <h2 id="subject-heading">Business Communication</h2>
@@ -203,4 +204,13 @@
       </dl>
     </section>
   </div>
+  </div>
+  <dialog class="timetable-dialog" id="attendance-dialog" data-attendance-dialog aria-labelledby="attendance-dialog-title">
+    <div class="timetable-dialog-heading">
+      <h2 id="attendance-dialog-title"></h2>
+      <button type="button" data-close-dialog aria-label="Close dialog">×</button>
+    </div>
+    <div data-dialog-content></div>
+    <p class="form-error" data-dialog-error role="alert" hidden></p>
+  </dialog>
 </main>

@@ -5,7 +5,11 @@ import {
 import { renderEmpty, renderSubjects, renderSchedule, renderReview, escapeHtml } from './render.js';
 import { createTimetableStorage } from '../storage/timetable-storage.js';
 
-export function setupTimetable(root = document, storage = createTimetableStorage()) {
+export function setupTimetable(
+  root = document,
+  storage = createTimetableStorage(),
+  { onChange = () => {} } = {},
+) {
   const view = root.querySelector('#timetable-view');
   const content = view.querySelector('[data-timetable-content]');
   const dialog = view.querySelector('[data-timetable-dialog]');
@@ -166,6 +170,7 @@ export function setupTimetable(root = document, storage = createTimetableStorage
       state.conflict = false;
       state.message = storage.native ? 'Saved to Documents/Bunkish/timetable.json.' : 'Saved in this browser. Android saves to Documents/Bunkish/.';
       try { storage.clearDraft(); } catch { /* A stale draft is harmless; the saved file is authoritative. */ }
+      onChange(state.saved);
     } finally {
       state.busy = false;
       render({ focus: true });
@@ -254,6 +259,7 @@ export function setupTimetable(root = document, storage = createTimetableStorage
         state.saved = result.data;
         state.stage = state.saved ? 'saved' : 'empty';
         state.message = 'Documents/Bunkish is connected.';
+        onChange(state.saved);
       }
       render();
       return;
@@ -335,11 +341,15 @@ export function setupTimetable(root = document, storage = createTimetableStorage
     if (result.recovered) state.message += ' The last valid backup was recovered. Review and save to restore timetable.json.';
     if (result.needsAccess) state.message += ' Reconnect Documents/Bunkish to load the saved timetable. Existing files are unchanged.';
     state.busy = false;
+    onChange(state.saved);
     render();
   })();
 
   return {
     ready,
+    getSaved() {
+      return state.saved;
+    },
     onNavigate(name) {
       state.active = name;
       if (name !== 'timetable' && dialog.open) dialog.close();
