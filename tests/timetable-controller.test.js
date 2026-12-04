@@ -129,7 +129,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   await app.click('next-day');
   assert.ok(app.content.innerHTML.includes('Check your timetable and save.'));
   await app.click('save');
-  assert.ok(app.content.innerHTML.includes('Saved timetable.json to your selected folder.'));
+  assert.ok(app.content.innerHTML.includes('Saved timetable to your selected folder.'));
   assert.ok(getFile().includes('Business Skills'));
   assert.equal(storage.readDraft(), null);
 

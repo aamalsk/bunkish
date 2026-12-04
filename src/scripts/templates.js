@@ -4,6 +4,7 @@ import header from '../components/header.html?raw';
 import navigation from '../components/navigation.html?raw';
 import attendance from '../views/attendance.html?raw';
 import timetable from '../views/timetable.html?raw';
+import settings from '../views/settings.html?raw';
 
 export const templates = {
   'src/components/icons.html': icons,
@@ -11,4 +12,5 @@ export const templates = {
   'src/components/navigation.html': navigation,
   'src/views/attendance.html': attendance,
   'src/views/timetable.html': timetable,
+  'src/views/settings.html': settings,
 };

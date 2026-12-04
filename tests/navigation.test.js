@@ -51,3 +51,17 @@ test('navigation switches screens, titles, and accessible active state both ways
   assert.equal(buttons[1].attributes['aria-current'], undefined);
   assert.deepEqual(scrolls, [[0, 0], [0, 0]]);
 });
+
+test('Settings navigation resolves freshly mounted semester views', () => {
+  const buttons = [createButton('attendance'), createButton('settings')];
+  const views = { '#attendance-view': { hidden: false }, '#timetable-view': { hidden: true }, '#settings-view': { hidden: true } };
+  const root = { title: '', querySelectorAll: () => buttons, querySelector: selector => views[selector] };
+  const navigation = setupNavigation(root, { scrollTo() {} });
+  buttons[1].click();
+  assert.equal(root.title, 'Bunkish · Settings');
+  assert.equal(views['#settings-view'].hidden, false);
+  views['#attendance-view'] = { hidden: false };
+  navigation.showView('settings');
+  assert.equal(views['#attendance-view'].hidden, true);
+  assert.equal(buttons[1].attributes['aria-current'], 'page');
+});

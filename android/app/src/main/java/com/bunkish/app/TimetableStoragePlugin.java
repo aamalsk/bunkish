@@ -27,9 +27,6 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "TimetableStorage")
 public class TimetableStoragePlugin extends Plugin {
     private static final String AUTHORITY = "com.android.externalstorage.documents";
-    private static final String FILE_NAME = "timetable.json";
-    private static final String BACKUP_NAME = "timetable.backup.json";
-    private static final String PENDING_NAME = "timetable.pending.json";
     private static final int MAX_BYTES = 1024 * 1024;
     private boolean pickerOpen;
 
@@ -37,10 +34,33 @@ public class TimetableStoragePlugin extends Plugin {
         return getContext().getSharedPreferences("bunkish-storage", Activity.MODE_PRIVATE);
     }
 
+    private String storageId(PluginCall call) {
+        String id = call.getString("semesterId");
+        if (id != null && !id.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")) {
+            throw new IllegalArgumentException("Invalid semester identifier.");
+        }
+        return id;
+    }
+
+    private String preferenceKey(String key, String id) {
+        return id == null ? key : key + "-" + id;
+    }
+
+    private String fileName(String id, String suffix) {
+        return "timetable" + (id == null ? "" : "-" + id) + suffix + ".json";
+    }
+
+    @PluginMethod
+    public void capabilities(PluginCall call) {
+        JSObject response = new JSObject();
+        response.put("semesters", true);
+        call.resolve(response);
+    }
+
     @PluginMethod
     public void read(PluginCall call) {
         try {
-            call.resolve(readResult());
+            call.resolve(readResult(storageId(call)));
         } catch (Exception error) {
             reject(call, error);
         }
@@ -86,8 +106,12 @@ public class TimetableStoragePlugin extends Plugin {
             getContext().getContentResolver().takePersistableUriPermission(tree, flags);
             Uri folder = DocumentsContract.buildDocumentUriUsingTree(tree, documentId);
             if (folder == null || !isDirectory(folder)) throw new IOException("Could not open the selected storage folder.");
-            preferences().edit().putString("tree", tree.toString()).putString("folder", folder.toString()).commit();
-            call.resolve(readResult());
+            String id = storageId(call);
+            boolean stored = preferences().edit()
+                .putString(preferenceKey("tree", id), tree.toString())
+                .putString(preferenceKey("folder", id), folder.toString()).commit();
+            if (!stored) throw new IOException("Could not remember the storage folder.");
+            call.resolve(readResult(storageId(call)));
         } catch (Exception error) {
             reject(call, error);
         }
@@ -98,27 +122,28 @@ public class TimetableStoragePlugin extends Plugin {
         String json = call.getString("json");
         try {
             validateJson(json);
-            Uri folder = authorizedFolder();
+            String id = storageId(call);
+            Uri folder = authorizedFolder(id);
             if (folder == null) throw new SecurityException("Choose a storage folder to save your timetable.");
 
             // Verify a complete pending copy before touching the previously saved timetable.
-            Uri pending = file(folder, PENDING_NAME);
+            Uri pending = file(folder, fileName(id, ".pending"));
             writeText(pending, json);
             if (!new JSONObject(json).toString().equals(new JSONObject(readText(pending)).toString())) {
                 throw new IOException("The new timetable could not be verified.");
             }
-            Uri current = findChild(folder, FILE_NAME);
+            Uri current = findChild(folder, fileName(id, ""));
             if (current != null) {
                 String oldJson = readText(current);
                 try {
                     validateJson(oldJson);
-                    writeText(file(folder, BACKUP_NAME), oldJson);
+                    writeText(file(folder, fileName(id, ".backup")), oldJson);
                 } catch (JSONException invalidFile) {
                     // Recovery must not replace the valid backup with the damaged current file.
-                    writeText(file(folder, "timetable.invalid.json"), oldJson);
+                    writeText(file(folder, fileName(id, ".invalid")), oldJson);
                 }
             }
-            Uri target = current != null ? current : file(folder, FILE_NAME);
+            Uri target = current != null ? current : file(folder, fileName(id, ""));
             writeText(target, json);
             String written = readText(target);
             validateJson(written);
@@ -134,15 +159,38 @@ public class TimetableStoragePlugin extends Plugin {
         }
     }
 
-    private JSObject readResult() throws Exception {
+    @PluginMethod
+    public void remove(PluginCall call) {
+        try {
+            String id = storageId(call);
+            Uri folder = authorizedFolder(id);
+            if (folder == null && preferences().contains(preferenceKey("tree", id))) {
+                throw new SecurityException("Reconnect this semester's storage folder before deleting it.");
+            }
+            if (folder != null) {
+                for (String suffix : new String[] { ".pending", ".invalid", ".backup", "" }) {
+                    Uri document = findChild(folder, fileName(id, suffix));
+                    if (document != null && !DocumentsContract.deleteDocument(getContext().getContentResolver(), document)) {
+                        throw new IOException("Could not delete all semester files. Try again.");
+                    }
+                }
+            }
+            preferences().edit().remove(preferenceKey("tree", id)).remove(preferenceKey("folder", id)).commit();
+            call.resolve();
+        } catch (Exception error) {
+            reject(call, error);
+        }
+    }
+
+    private JSObject readResult(String id) throws Exception {
         JSObject response = new JSObject();
-        Uri folder = authorizedFolder();
+        Uri folder = authorizedFolder(id);
         response.put("connected", folder != null);
-        response.put("needsAccess", folder == null && preferences().contains("tree"));
+        response.put("needsAccess", folder == null && preferences().contains(preferenceKey("tree", id)));
         response.put("location", folder != null ? folder.toString() : JSONObject.NULL);
         if (folder == null) return response;
-        Uri current = findChild(folder, FILE_NAME);
-        Uri backup = findChild(folder, BACKUP_NAME);
+        Uri current = findChild(folder, fileName(id, ""));
+        Uri backup = findChild(folder, fileName(id, ".backup"));
         if (current == null && backup == null) return response;
         try {
             if (current == null) throw new IOException("The timetable file is missing.");
@@ -159,9 +207,9 @@ public class TimetableStoragePlugin extends Plugin {
         return response;
     }
 
-    private Uri authorizedFolder() throws Exception {
-        String treeValue = preferences().getString("tree", null);
-        String folderValue = preferences().getString("folder", null);
+    private Uri authorizedFolder(String id) throws Exception {
+        String treeValue = preferences().getString(preferenceKey("tree", id), null);
+        String folderValue = preferences().getString(preferenceKey("folder", id), null);
         if (treeValue == null || folderValue == null) return null;
         Uri tree = Uri.parse(treeValue);
         for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {

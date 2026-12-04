@@ -106,3 +106,18 @@ test('workflow HTML escapes edited subject names and reflects actual counts', ()
   assert.ok(renderReview(data).includes('Edit Saturday, 0 classes'));
   assert.ok(renderSchedule(data, 'Saturday').includes('No classes.'));
 });
+
+
+test('ID generation supports WebViews without randomUUID', async () => {
+  const { newId } = await import('../src/scripts/timetable/model.js');
+  const original = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const first = newId();
+    assert.match(first, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert.notEqual(newId(), first);
+  } finally {
+    if (original) Object.defineProperty(globalThis.crypto, 'randomUUID', original);
+    else delete globalThis.crypto.randomUUID;
+  }
+});

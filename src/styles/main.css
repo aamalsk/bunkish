@@ -3,3 +3,5 @@
 @import url("./layout.css");
 @import url("./views/attendance.css");
 @import url("./views/timetable.css");
+
+@import url("./views/settings.css");

@@ -27,6 +27,7 @@ export function setupAttendance(
     active: 'attendance',
     message: '',
     promptDismissed: false,
+    saving: false,
     timer: null,
   };
 
@@ -79,11 +80,17 @@ export function setupAttendance(
     const todayIso = localDateIso(currentNow);
     const base = state.attendance || newAttendance(todayIso);
     const updated = markClassAttendance(base, todayIso, classId, status, currentNow);
-    await storage.save(updated);
-    state.attendance = updated;
-    state.message = '';
-    dialog.close();
-    render();
+    if (state.saving) return;
+    state.saving = true;
+    try {
+      await storage.save(updated);
+      state.attendance = updated;
+      state.message = '';
+      dialog.close();
+      render();
+    } finally {
+      state.saving = false;
+    }
   }
 
   content.addEventListener('click', event => {
@@ -129,6 +136,7 @@ export function setupAttendance(
 
   return {
     ready,
+    isBusy() { return state.saving; },
     setTimetable(timetable) {
       state.timetable = timetable;
       render();

@@ -176,7 +176,7 @@ export function setupTimetable(
       state.stage = 'saved';
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
-      state.message = storage.native ? 'Saved timetable.json to your selected folder.' : 'Saved in this browser. Android saves to your selected folder.';
+      state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved in this browser. Android saves to your selected folder.';
       try { storage.clearDraft(); } catch { /* A stale draft is harmless; the saved file is authoritative. */ }
       onChange(state.saved);
     } finally {
@@ -359,6 +359,7 @@ export function setupTimetable(
       if (state.busy || state.saved) return;
       try { await startSetup(); } catch (error) { reportError(error); }
     },
+    isBusy() { return state.busy; },
     getSaved() {
       return state.saved;
     },

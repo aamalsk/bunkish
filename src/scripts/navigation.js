@@ -1,16 +1,18 @@
-/** Attach navigation only to the two implemented screens. */
+/** Attach navigation to implemented screens. */
 export function setupNavigation(root = document, browser = window, onNavigate = () => {}) {
   const buttons = root.querySelectorAll('button[data-view]');
   const views = {
-    attendance: root.querySelector('#attendance-view'),
-    timetable: root.querySelector('#timetable-view'),
+    attendance: '#attendance-view',
+    timetable: '#timetable-view',
+    settings: '#settings-view',
   };
 
   function showView(name) {
     if (!Object.hasOwn(views, name)) return;
 
-    Object.entries(views).forEach(([viewName, view]) => {
-      view.hidden = viewName !== name;
+    Object.entries(views).forEach(([viewName, selector]) => {
+      const view = root.querySelector(selector);
+      if (view) view.hidden = viewName !== name;
     });
 
     buttons.forEach(button => {
@@ -23,7 +25,7 @@ export function setupNavigation(root = document, browser = window, onNavigate = 
 
     root.title = name === 'timetable'
       ? 'Bunkish · Time Table'
-      : 'Bunkish · Attendance Preview';
+      : name === 'settings' ? 'Bunkish · Settings' : 'Bunkish · Attendance Preview';
     onNavigate(name);
     browser.scrollTo(0, 0);
   }

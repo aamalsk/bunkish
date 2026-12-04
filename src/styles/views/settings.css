@@ -1,0 +1,103 @@
+.settings-view {
+  padding: 32px 18px 30px;
+}
+
+.settings-description {
+  margin: 22px 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.settings-list {
+  border-top: 1px solid var(--border);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 64px;
+  padding: 16px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-row small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settings-chevron {
+  width: 18px;
+  height: 18px;
+  transform: rotate(180deg);
+  color: var(--muted);
+}
+
+.semester-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.semester-switch {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+}
+
+.semester-active {
+  color: var(--green);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.semester-add {
+  justify-content: flex-start;
+  color: var(--green);
+}
+
+.semester-cancel {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+.settings-message {
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.settings-view button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.settings-view button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.active-semester-label {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
