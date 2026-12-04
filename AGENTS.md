@@ -17,3 +17,11 @@ The current target screen size for development and testing is 444 × 985 pixels.
 - Preserve existing behaviour and backward compatibility.
 - Run relevant tests and review the final diff.
 - Do not commit or push changes without explicit permission.
+
+## Commit Messages
+
+- Use concise, descriptive commit messages in plain English.
+- Start with an imperative verb and capitalize the first letter.
+- Describe the actual changes, not the eventual goal.
+- Avoid prefixes such as feat:, fix:, and refactor:.
+- Never commit automatically unless explicitly requested.
