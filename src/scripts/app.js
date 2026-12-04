@@ -11,7 +11,10 @@ function startApp() {
     loadPartials(templates);
     let navigation;
     const attendance = setupAttendance(document, undefined, {
-      onOpenTimetable: () => navigation?.showView('timetable'),
+      onOpenTimetable: () => {
+        navigation?.showView('timetable');
+        void timetable.startSetup();
+      },
     });
     const timetable = setupTimetable(document, undefined, {
       onChange: saved => attendance.setTimetable(saved),

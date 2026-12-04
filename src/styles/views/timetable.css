@@ -544,3 +544,42 @@
   .class-time { font-size: 12px; }
   .review-day { gap: 14px; }
 }
+
+.storage-location {
+  padding: 24px 20px;
+}
+
+.storage-location-icon {
+  width: 36px;
+  height: 36px;
+  color: var(--green);
+  margin-bottom: 18px;
+}
+
+.storage-location h3 {
+  font-size: 20px;
+  line-height: 27px;
+  font-weight: 600;
+}
+
+.storage-location ul {
+  padding-left: 20px;
+  margin: 20px 0;
+  color: #c0c5c2;
+  font-size: 15px;
+  line-height: 23px;
+}
+
+.storage-location li + li {
+  margin-top: 14px;
+}
+
+.storage-location p {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.storage-location-select {
+  margin-top: 24px;
+  font-size: 16px;
+}

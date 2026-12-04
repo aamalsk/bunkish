@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { newTimetable, defaultClasses } from '../src/scripts/timetable/model.js';
 import { setupTimetable } from '../src/scripts/timetable/controller.js';
 import { createTimetableStorage } from '../src/scripts/storage/timetable-storage.js';
 
@@ -62,13 +63,14 @@ function screen(storage) {
 function persistentStorage() {
   const cache = new Map();
   let file = null;
-  const flags = { denied: false, revoked: false, corruptRead: false, granted: true };
+  const flags = { denied: false, revoked: false, corruptRead: false, granted: true, pickerRequests: 0 };
   const plugin = {
     read: async () => {
       if (flags.corruptRead) throw new Error('The saved file is damaged.');
       return { connected: flags.granted, json: flags.granted ? file : null };
     },
     requestDirectory: async () => {
+      flags.pickerRequests++;
       if (flags.denied) throw Object.assign(new Error('Folder access was not granted.'), { code: 'ACCESS_DENIED' });
       flags.granted = true;
       return { connected: true, json: file };
@@ -85,7 +87,7 @@ function persistentStorage() {
   };
   return {
     storage: createTimetableStorage({ platform: 'android', plugin, local }),
-    flags, getFile: () => file,
+    flags, getFile: () => file, setFile: data => { file = JSON.stringify(data); },
   };
 }
 
@@ -127,7 +129,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   await app.click('next-day');
   assert.ok(app.content.innerHTML.includes('Check your timetable and save.'));
   await app.click('save');
-  assert.ok(app.content.innerHTML.includes('Saved to Documents/Bunkish/timetable.json.'));
+  assert.ok(app.content.innerHTML.includes('Saved timetable.json to your selected folder.'));
   assert.ok(getFile().includes('Business Skills'));
   assert.equal(storage.readDraft(), null);
 
@@ -148,10 +150,14 @@ test('controller preserves data and offers retry after picker denial or a failed
   const app = screen(storage);
   await app.ready;
   await app.click('setup');
+  assert.ok(app.content.innerHTML.includes('Storage location'));
+  assert.equal(flags.pickerRequests, 0);
+  assert.equal(storage.readDraft(), null);
+  await app.click('select-storage');
   assert.ok(app.content.innerHTML.includes('Folder access was not granted.'));
-  assert.ok(app.content.innerHTML.includes('No timetable yet'));
+  assert.ok(app.content.innerHTML.includes('Select storage location'));
   flags.denied = false;
-  await app.click('setup');
+  await app.click('select-storage');
   await app.click('add-subject');
   app.submit('subject', { name: 'Economics', icon: 'chart' });
   const subjectId = storage.readDraft().data.subjects[0].id;
@@ -193,4 +199,50 @@ test('a native read error still restores the unfinished draft and permits tab sw
   assert.equal(restarted.header.hidden, false);
   restarted.onNavigate('timetable');
   assert.equal(restarted.header.hidden, true);
+});
+
+
+test('storage setup can go back without opening the picker or creating a draft', async () => {
+  const { storage, flags } = persistentStorage();
+  flags.granted = false;
+  const app = screen(storage);
+  await app.ready;
+  await app.startSetup();
+  assert.ok(app.content.innerHTML.includes('Bunkish prefers the Documents folder.'));
+  assert.ok(app.content.innerHTML.includes('Cloud sync is not available yet.'));
+  assert.equal(app.header.hidden, true);
+  await app.click('storage-back');
+  assert.ok(app.content.innerHTML.includes('No timetable yet'));
+  assert.equal(app.header.hidden, false);
+  assert.equal(flags.pickerRequests, 0);
+  assert.equal(storage.readDraft(), null);
+});
+
+test('selecting a folder restores its existing timetable instead of starting a new one', async () => {
+  const { storage, flags, setFile } = persistentStorage();
+  const saved = newTimetable();
+  saved.subjects = [{ id: 'economics', name: 'Economics', icon: 'chart' }];
+  saved.days.Monday = defaultClasses(saved.subjects);
+  saved.savedAt = '2026-12-04T10:00:00.000Z';
+  setFile(saved);
+  flags.granted = false;
+  const app = screen(storage);
+  await app.ready;
+  await app.click('setup');
+  await app.click('select-storage');
+  assert.deepEqual(app.getSaved(), saved);
+  assert.ok(app.content.innerHTML.includes('restored from the selected folder'));
+  assert.equal(storage.readDraft(), null);
+  assert.equal(flags.pickerRequests, 1);
+});
+
+test('browser setup continues to use browser storage without a folder picker', async () => {
+  const storage = createTimetableStorage({ platform: 'web', local: {
+    getItem: () => null, setItem() {}, removeItem() {},
+  } });
+  const app = screen(storage);
+  await app.ready;
+  await app.startSetup();
+  assert.ok(app.content.innerHTML.includes('Add Subject'));
+  assert.ok(!app.content.innerHTML.includes('Select storage location'));
 });

@@ -2,7 +2,7 @@ import {
   DAYS, ICONS, clone, newTimetable, newId, validateSubject, validateClass,
   validateTimetable, defaultClasses, sortClasses, removeSubject, copyDay,
 } from './model.js';
-import { renderEmpty, renderSubjects, renderSchedule, renderReview, escapeHtml } from './render.js';
+import { renderEmpty, renderStorageLocation, renderSubjects, renderSchedule, renderReview, escapeHtml } from './render.js';
 import { createTimetableStorage } from '../storage/timetable-storage.js';
 
 export function setupTimetable(
@@ -28,7 +28,8 @@ export function setupTimetable(
   function render({ focus = false } = {}) {
     const data = state.data;
     let html;
-    if (state.stage === 'subjects') html = renderSubjects(data);
+    if (state.stage === 'storage') html = renderStorageLocation();
+    else if (state.stage === 'subjects') html = renderSubjects(data);
     else if (state.stage === 'schedule') html = renderSchedule(data, state.day);
     else if (state.stage === 'review') html = renderReview(data);
     else if (state.stage === 'saved') html = renderReview(state.saved, true);
@@ -100,20 +101,27 @@ export function setupTimetable(
   async function startSetup() {
     if (state.data) { go('subjects'); return; }
     if (storage.native && !state.connected) {
-      const result = await connect();
-      if (result.data) {
-        state.saved = result.data;
-        state.data = null;
-        go('saved');
-        state.message = 'Your saved timetable has been restored from Documents/Bunkish/.';
-        render();
-        return;
-      }
+      go('storage');
+      return;
     }
     state.data = newTimetable();
     state.baseSavedAt = null;
     state.initializedSchedule = false;
     go('subjects');
+  }
+
+  async function selectStorage() {
+    const result = await connect();
+    if (result.data) {
+      state.saved = result.data;
+      state.data = null;
+      go('saved');
+      state.message = 'Your saved timetable has been restored from the selected folder.';
+      onChange(state.saved);
+      render();
+      return;
+    }
+    await startSetup();
   }
 
   function subjectForm(id = null) {
@@ -141,7 +149,7 @@ export function setupTimetable(
     const editing = ['subjects', 'schedule', 'review'].includes(state.stage);
     openDialog('Timetable options', `<div class="timetable-menu">
       ${(state.saved || editing) ? '<button data-modal-action="subjects">Edit subjects</button><button data-modal-action="review">Review timetable</button>' : ''}
-      ${storage.native ? '<button data-modal-action="reconnect">Reconnect Documents/Bunkish</button>' : '<p class="muted">Browser preview: data is saved in this browser. Android uses Documents/Bunkish/.</p>'}
+      ${storage.native ? '<button data-modal-action="reconnect">Reconnect storage folder</button>' : '<p class="muted">Browser preview: data is saved in this browser. Android saves to your selected folder.</p>'}
       ${editing && state.saved ? '<button data-modal-action="discard">Discard draft and return to saved timetable</button>' : ''}
       </div>`);
   }
@@ -168,7 +176,7 @@ export function setupTimetable(
       state.stage = 'saved';
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
-      state.message = storage.native ? 'Saved to Documents/Bunkish/timetable.json.' : 'Saved in this browser. Android saves to Documents/Bunkish/.';
+      state.message = storage.native ? 'Saved timetable.json to your selected folder.' : 'Saved in this browser. Android saves to your selected folder.';
       try { storage.clearDraft(); } catch { /* A stale draft is harmless; the saved file is authoritative. */ }
       onChange(state.saved);
     } finally {
@@ -179,6 +187,8 @@ export function setupTimetable(
 
   async function action(name, button) {
     if (name === 'setup') await startSetup();
+    if (name === 'select-storage' && state.stage === 'storage') await selectStorage();
+    if (name === 'storage-back') go('empty');
     if (name === 'add-subject') {
       if (state.data.subjects.length >= 50) throw new Error('You can add up to 50 subjects.');
       subjectForm();
@@ -255,7 +265,7 @@ export function setupTimetable(
       } else {
         state.saved = result.data;
         state.stage = state.saved ? 'saved' : 'empty';
-        state.message = 'Documents/Bunkish is connected.';
+        state.message = 'Your storage folder is connected.';
         onChange(state.saved);
       }
       render();
@@ -336,7 +346,7 @@ export function setupTimetable(
       state.message += `${state.message ? ' ' : ''}An unreadable draft was left untouched.`;
     }
     if (result.recovered) state.message += ' The last valid backup was recovered. Review and save to restore timetable.json.';
-    if (result.needsAccess) state.message += ' Reconnect Documents/Bunkish to load the saved timetable. Existing files are unchanged.';
+    if (result.needsAccess) state.message += ' Reconnect your storage folder to load the saved timetable. Existing files are unchanged.';
     state.busy = false;
     onChange(state.saved);
     render();
@@ -344,6 +354,11 @@ export function setupTimetable(
 
   return {
     ready,
+    async startSetup() {
+      await ready;
+      if (state.busy || state.saved) return;
+      try { await startSetup(); } catch (error) { reportError(error); }
+    },
     getSaved() {
       return state.saved;
     },

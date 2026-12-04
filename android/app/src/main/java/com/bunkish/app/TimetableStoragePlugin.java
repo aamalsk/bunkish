@@ -23,7 +23,7 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** User-authorized, persistent access to Documents/Bunkish through Android SAF. */
+/** User-authorized, persistent access to a selected folder through Android SAF. */
 @CapacitorPlugin(name = "TimetableStorage")
 public class TimetableStoragePlugin extends Plugin {
     private static final String AUTHORITY = "com.android.externalstorage.documents";
@@ -80,21 +80,12 @@ public class TimetableStoragePlugin extends Plugin {
         Uri tree = data.getData();
         try {
             String documentId = DocumentsContract.getTreeDocumentId(tree);
-            if (!AUTHORITY.equals(tree.getAuthority()) || !StorageDirectoryPolicy.isAllowed(documentId)) {
-                call.reject("Select Documents or Documents/Bunkish on internal storage.", "WRONG_DIRECTORY");
-                return;
-            }
             int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             int required = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
             if ((flags & required) != required) throw new SecurityException("Read and write access are required.");
             getContext().getContentResolver().takePersistableUriPermission(tree, flags);
             Uri folder = DocumentsContract.buildDocumentUriUsingTree(tree, documentId);
-            if ("primary:Documents".equals(documentId)) {
-                Uri child = findChild(folder, "Bunkish");
-                folder = child != null ? child : DocumentsContract.createDocument(
-                    getContext().getContentResolver(), folder, DocumentsContract.Document.MIME_TYPE_DIR, "Bunkish");
-            }
-            if (folder == null || !isDirectory(folder)) throw new IOException("Could not open Documents/Bunkish.");
+            if (folder == null || !isDirectory(folder)) throw new IOException("Could not open the selected storage folder.");
             preferences().edit().putString("tree", tree.toString()).putString("folder", folder.toString()).commit();
             call.resolve(readResult());
         } catch (Exception error) {
@@ -108,7 +99,7 @@ public class TimetableStoragePlugin extends Plugin {
         try {
             validateJson(json);
             Uri folder = authorizedFolder();
-            if (folder == null) throw new SecurityException("Choose Documents/Bunkish to save your timetable.");
+            if (folder == null) throw new SecurityException("Choose a storage folder to save your timetable.");
 
             // Verify a complete pending copy before touching the previously saved timetable.
             Uri pending = file(folder, PENDING_NAME);
@@ -136,7 +127,7 @@ public class TimetableStoragePlugin extends Plugin {
             }
             JSObject response = new JSObject();
             response.put("saved", true);
-            response.put("location", "Documents/Bunkish/" + FILE_NAME);
+            response.put("location", folder != null ? folder.toString() : JSONObject.NULL);
             call.resolve(response);
         } catch (Exception error) {
             reject(call, error);
@@ -148,7 +139,7 @@ public class TimetableStoragePlugin extends Plugin {
         Uri folder = authorizedFolder();
         response.put("connected", folder != null);
         response.put("needsAccess", folder == null && preferences().contains("tree"));
-        response.put("location", "Documents/Bunkish/" + FILE_NAME);
+        response.put("location", folder != null ? folder.toString() : JSONObject.NULL);
         if (folder == null) return response;
         Uri current = findChild(folder, FILE_NAME);
         Uri backup = findChild(folder, BACKUP_NAME);
@@ -176,7 +167,7 @@ public class TimetableStoragePlugin extends Plugin {
         for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {
             if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) {
                 Uri folder = Uri.parse(folderValue);
-                if (!isDirectory(folder)) throw new IOException("Documents/Bunkish is unavailable. Reconnect the folder.");
+                if (!isDirectory(folder)) throw new IOException("Your storage folder is unavailable. Reconnect the folder.");
                 return folder;
             }
         }
