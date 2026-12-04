@@ -48,7 +48,7 @@ function sampleTimetable() {
   };
 }
 
-function screen({ now, onOpenTimetable = () => {} }) {
+function screen({ now, onOpenTimetable = () => {}, storage = memoryStorage() }) {
   const content = element();
   content.innerHTML = '<section class="panel overview">Preview Static</section>';
   const dialog = element();
@@ -74,7 +74,6 @@ function screen({ now, onOpenTimetable = () => {} }) {
     defaultView: null,
   };
 
-  const storage = memoryStorage();
   const controller = setupAttendance(root, storage, { onOpenTimetable, now });
 
   return {
@@ -153,4 +152,32 @@ test('attendance updates overview by clock time and supports popup marking in To
   assert.ok(app.content.innerHTML.includes('50.0%'));
 
   app.destroy();
+});
+
+
+test('class cancellation updates the popup and card, survives restart, and can be undone', async () => {
+  const storage = memoryStorage();
+  const now = () => new Date(2026, 11, 2, 10, 30);
+  const app = screen({ now, storage });
+  await app.ready;
+  app.setTimetable(sampleTimetable());
+  await app.click('inspect-class', { id: 'c-bc' });
+  assert.ok(app.dialogContent.innerHTML.includes('Class Cancelled'));
+  await app.modal('mark-cancelled', { id: 'c-bc' });
+  assert.equal(app.dialog.open, false);
+  assert.equal((await storage.read()).data.records['2026-12-02']['c-bc'], 'cancelled');
+  assert.ok(app.content.innerHTML.includes('class-status cancelled-status'));
+
+  const restarted = screen({ now, storage });
+  await restarted.ready;
+  restarted.setTimetable(sampleTimetable());
+  await restarted.click('inspect-class', { id: 'c-bc' });
+  assert.ok(restarted.dialogContent.innerHTML.includes('Cancelled (excluded from attendance)'));
+  assert.ok(restarted.dialogContent.innerHTML.includes('Reset to Unverified'));
+  assert.ok(restarted.dialogContent.innerHTML.includes('Cancelled</dt><dd>1</dd>'));
+  await restarted.modal('mark-unverified', { id: 'c-bc' });
+  assert.deepEqual((await storage.read()).data.records, {});
+  assert.ok(!restarted.content.innerHTML.includes('class-status cancelled-status'));
+  app.destroy();
+  restarted.destroy();
 });

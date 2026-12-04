@@ -514,7 +514,8 @@ dd {
 
 .attendance-popup-actions .primary-button,
 .attendance-popup-actions .outline-button,
-.attendance-popup-actions .danger-button {
+.attendance-popup-actions .danger-button,
+.attendance-popup-actions .cancelled-button {
   margin-top: 0;
   min-height: 46px;
   font-size: 15px;
@@ -528,4 +529,34 @@ dd {
   .setup-prompt-button {
     justify-content: center;
   }
+}
+
+
+.class-status.cancelled-status {
+  width: 90px;
+  border-color: #59616a;
+  background: #8c96a31a;
+  color: #c1c8d0;
+}
+
+.dot.cancelled {
+  background: #b1bbc8;
+}
+
+.cancelled-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #59616a;
+  border-radius: 12px;
+  color: #d0d6de;
+  background: #8c96a31a;
+}
+
+.cancelled-button svg {
+  width: 18px;
+  height: 18px;
 }

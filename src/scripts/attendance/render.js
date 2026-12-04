@@ -32,6 +32,9 @@ function renderStatusPill(status) {
   if (status === 'absent') {
     return `<span class="class-status absent-status">${icon('close')}Absent</span>`;
   }
+  if (status === 'cancelled') {
+    return `<span class="class-status cancelled-status">${icon('close')}Cancelled</span>`;
+  }
   if (status === 'unverified') {
     return `<span class="class-status unverified-status">${icon('info')}Unverified</span>`;
   }
@@ -206,6 +209,7 @@ export function renderSubjectPopup({ entry, subject, status, stats }) {
   const statusLabel = {
     verified: 'Marked Present',
     absent: 'Marked Absent',
+    cancelled: 'Cancelled (excluded from attendance)',
     unverified: 'Unverified (counts as present)',
     pending: 'Upcoming today',
   }[status];
@@ -216,11 +220,13 @@ export function renderSubjectPopup({ entry, subject, status, stats }) {
       <div><dt><i class="dot verified"></i>Verified</dt><dd>${stats.verified}</dd></div>
       <div><dt><i class="dot unverified"></i>Unverified</dt><dd>${stats.unverified}</dd></div>
       <div><dt><i class="dot absent"></i>Absent</dt><dd>${stats.absent}</dd></div>
+      <div><dt><i class="dot cancelled"></i>Cancelled</dt><dd>${stats.cancelled}</dd></div>
       <div><dt>Classes safely bunkable</dt><dd class="${stats.safe ? 'safe-value' : 'risk-value'}">${stats.safeLeaveClasses} ${stats.safeLeaveClasses === 1 ? 'class' : 'classes'}</dd></div>
     </dl>
     <div class="attendance-popup-actions">
       <button type="button" class="primary-button" data-modal-action="mark-verified" data-id="${escapeHtml(entry.id)}">${icon('check')}Mark Present</button>
       <button type="button" class="danger-button" data-modal-action="mark-absent" data-id="${escapeHtml(entry.id)}">Mark Absent</button>
-      ${(status === 'verified' || status === 'absent') ? `<button type="button" class="outline-button" data-modal-action="mark-unverified" data-id="${escapeHtml(entry.id)}">Reset to Unverified</button>` : ''}
+      <button type="button" class="cancelled-button" data-modal-action="mark-cancelled" data-id="${escapeHtml(entry.id)}">${icon('close')}Class Cancelled</button>
+      ${(status === 'verified' || status === 'absent' || status === 'cancelled') ? `<button type="button" class="outline-button" data-modal-action="mark-unverified" data-id="${escapeHtml(entry.id)}">Reset to Unverified</button>` : ''}
     </div>`;
 }

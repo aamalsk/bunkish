@@ -108,6 +108,7 @@ export function setupAttendance(
     try {
       if (modalAction === 'mark-verified') await markClass(button.dataset.id, 'verified');
       else if (modalAction === 'mark-absent') await markClass(button.dataset.id, 'absent');
+      else if (modalAction === 'mark-cancelled') await markClass(button.dataset.id, 'cancelled');
       else if (modalAction === 'mark-unverified') await markClass(button.dataset.id, 'unverified');
     } catch (error) {
       dialogError.textContent = error.message || 'Could not save attendance.';

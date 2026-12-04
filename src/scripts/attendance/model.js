@@ -3,7 +3,7 @@ import { DAYS, minutes, sortClasses } from '../timetable/model.js';
 export const ATTENDANCE_SCHEMA_VERSION = 1;
 export const MIN_ATTENDANCE_PERCENT = 75;
 export const MORNING_CUTOFF_MINUTES = 12 * 60;
-export const ATTENDANCE_STATUSES = ['verified', 'unverified', 'absent'];
+export const ATTENDANCE_STATUSES = ['verified', 'unverified', 'absent', 'cancelled'];
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -136,6 +136,7 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
   let verified = 0;
   let unverified = 0;
   let absent = 0;
+  let cancelled = 0;
 
   if (timetable) {
     for (const dateIso of listTrackedDates(timetable, attendance, now)) {
@@ -147,6 +148,7 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
         if (status === 'verified') verified++;
         else if (status === 'unverified') unverified++;
         else if (status === 'absent') absent++;
+        else if (status === 'cancelled') cancelled++;
       }
     }
   }
@@ -161,6 +163,7 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
     verified,
     unverified,
     absent,
+    cancelled,
     attended,
     total,
     percentage,
@@ -188,7 +191,7 @@ export function computeSemesterStats(timetable, attendance, now = new Date()) {
       for (const sessionEntries of sessions) {
         const statuses = sessionEntries
           .map(entry => resolveClassStatus(entry, dateIso, attendance, now))
-          .filter(status => status !== 'pending');
+          .filter(status => status !== 'pending' && status !== 'cancelled');
         if (!statuses.length) continue;
 
         if (statuses.includes('absent')) {

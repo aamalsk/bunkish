@@ -132,3 +132,54 @@ test('validateAttendance rejects unsupported schema or invalid status', () => {
     updatedAt: null,
   }));
 });
+
+
+test('cancelled classes persist as overrides, stay out of subject totals, and can be reset', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 2, 16);
+  const original = newAttendance('2026-12-02');
+  let attendance = markClassAttendance(original, '2026-12-02', 'c-bc', 'cancelled', now);
+  assert.deepEqual(original.records, {});
+  assert.equal(validateAttendance(attendance), attendance);
+  assert.equal(getTodaySchedule(timetable, attendance, now)[0].status, 'cancelled');
+  const stats = computeSubjectStats(timetable, attendance, 's-bc', now);
+  assert.equal(stats.cancelled, 1);
+  assert.equal(stats.total, 0);
+  assert.equal(stats.attended, 0);
+  assert.equal(stats.absent, 0);
+  assert.equal(stats.unverified, 0);
+  assert.equal(stats.percentage, 100);
+  assert.equal(stats.safeLeaveClasses, 0);
+
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'verified', now);
+  assert.equal(computeSubjectStats(timetable, attendance, 's-bc', now).verified, 1);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'cancelled', now);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'unverified', now);
+  assert.deepEqual(attendance.records, {});
+  assert.equal(getTodaySchedule(timetable, attendance, now)[0].status, 'unverified');
+});
+
+test('semester statistics ignore cancelled classes within mixed and fully cancelled sessions', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 2, 16);
+  let attendance = newAttendance('2026-12-02');
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'cancelled', now);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-ec', 'verified', now);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-fp', 'absent', now);
+  let stats = computeSemesterStats(timetable, attendance, now);
+  assert.equal(stats.verifiedDays, 0.5);
+  assert.equal(stats.absentDays, 0.5);
+  assert.equal(stats.percentage, 50);
+
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-ec', 'cancelled', now);
+  stats = computeSemesterStats(timetable, attendance, now);
+  assert.equal(stats.verifiedDays, 0);
+  assert.equal(stats.totalDays, 0.5);
+  assert.equal(stats.percentage, 0);
+
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-fp', 'cancelled', now);
+  stats = computeSemesterStats(timetable, attendance, now);
+  assert.equal(stats.totalDays, 0);
+  assert.equal(stats.percentage, 100);
+  assert.equal(stats.safeLeaveDays, 0);
+});
