@@ -98,12 +98,12 @@
 
 .primary-button {
   border: 1px solid transparent;
-  background: linear-gradient(110deg, #00efaa, #00dfb0);
+  background: var(--green);
   color: #001e15;
 }
 
 .outline-button {
-  border: 1px solid #00c58c;
+  border: 1px solid var(--green);
   background: transparent;
   color: var(--green);
 }
@@ -252,7 +252,7 @@
 
 .day-tab.selected {
   border-color: transparent;
-  background: linear-gradient(110deg, #00efaa, #00dfb0);
+  background: var(--green);
   color: #002117;
   font-weight: 600;
 }

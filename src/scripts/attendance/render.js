@@ -45,7 +45,7 @@ function renderOverview({ eyebrow, heading, percentage, safe, attendedLabel, att
     ? `<span class="safe-badge">${icon('shield')}Safe</span>`
     : `<span class="safe-badge at-risk">${icon('info')}Below ${MIN_ATTENDANCE_PERCENT}%</span>`;
 
-  return `<section class="panel overview" aria-labelledby="subject-heading">
+  return `<section class="overview" aria-labelledby="subject-heading">
     <div class="subject-heading">
       <p class="eyebrow">${escapeHtml(eyebrow)}</p>
       <h2 id="subject-heading">${escapeHtml(heading)}</h2>
@@ -59,8 +59,8 @@ function renderOverview({ eyebrow, heading, percentage, safe, attendedLabel, att
         <svg class="attendance-ring" viewBox="0 0 120 120" role="img" aria-label="${pctText} attendance">
           <defs>
             <linearGradient id="ring-gradient" x1="0" y1="0" x2="1" y2="1">
-              <stop stop-color="${safe ? '#58ffcf' : '#ff8a95'}"/>
-              <stop offset="1" stop-color="${safe ? '#00efa0' : '#ff4052'}"/>
+              <stop stop-color="${safe ? '#3CEA7F' : '#ff8a95'}"/>
+              <stop offset="1" stop-color="${safe ? '#3CEA7F' : '#ff4052'}"/>
             </linearGradient>
           </defs>
           <circle class="ring-track" cx="60" cy="60" r="52"/>
@@ -84,7 +84,7 @@ function renderOverview({ eyebrow, heading, percentage, safe, attendedLabel, att
       </div>
     </div>
   </section>
-  <section class="panel today" aria-labelledby="today-heading">
+  <section class="today" aria-labelledby="today-heading">
     TODAY_PLACEHOLDER
   </section>
   <div class="details-grid">

@@ -51,7 +51,9 @@ main {
 .bottom-bar {
   min-height: 85px;
   flex-shrink: 0;
-  border-top: 1px solid #252c28;
+  border: 1px solid #252c28;
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
   background: linear-gradient(120deg, #0a100dd9, #090d0be0);
   padding: 8px 12px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));

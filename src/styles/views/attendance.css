@@ -6,8 +6,8 @@
 }
 
 .overview {
-  height: 210px;
-  padding: 16px 18px 0;
+  min-height: 244px;
+  padding: 16px 12px 0;
 }
 
 .eyebrow {
@@ -21,14 +21,14 @@
 }
 
 .overview-top {
-  height: 100px;
+  height: 124px;
   display: grid;
-  grid-template-columns: 1fr 126px;
+  grid-template-columns: 1fr 146px;
   align-items: center;
 }
 
 .percentage {
-  font-size: 39px;
+  font-size: 44px;
   line-height: 1;
   font-weight: 700;
   letter-spacing: -1px;
@@ -65,8 +65,8 @@
 }
 
 .attendance-ring {
-  width: 94px;
-  height: 94px;
+  width: 106px;
+  height: 106px;
 }
 
 .ring-track {
@@ -94,7 +94,7 @@
   display: grid;
   grid-template-columns: 1.35fr 1fr 1fr;
   border-top: 1px solid #29312d;
-  padding-top: 11px;
+  padding-top: 14px;
 }
 
 .stats > div {
@@ -121,7 +121,7 @@
 
 .today {
   margin-top: 14px;
-  padding: 0 16px;
+  padding: 0 3px;
 }
 
 .section-heading {
@@ -129,23 +129,29 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #2a302d;
 }
 
 .class-count {
   font-size: 12px;
   color: #aeb5b1;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 5px 11px;
 }
 
 .class-row {
-  min-height: 57px;
+  min-height: 60px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(120deg, #0b17121c, #0b100e20);
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
 .class-row + .class-row {
-  border-top: 1px solid #2a302d;
+  margin-top: 10px;
 }
 
 .subject-icon {
@@ -191,7 +197,7 @@
   flex-shrink: 0;
   border: 1px solid #07583c;
   background: #003c292e;
-  color: #4af3be;
+  color: var(--green);
 }
 
 .class-status svg {
@@ -304,7 +310,7 @@ dd {
 }
 
 .verified {
-  background: #00f0a4;
+  background: var(--green);
 }
 
 .unverified {
@@ -316,6 +322,16 @@ dd {
 }
 
 @media (max-width: 380px) {
+  .overview-top {
+    grid-template-columns: 1fr 110px;
+  }
+  .percentage {
+    font-size: 38px;
+  }
+  .attendance-ring {
+    width: 90px;
+    height: 90px;
+  }
   .class-row {
     gap: 8px;
   }
@@ -418,7 +434,7 @@ dd {
   padding: 8px 13px;
   border: 1px solid transparent;
   border-radius: 12px;
-  background: linear-gradient(110deg, #00efaa, #00dfb0);
+  background: var(--green);
   color: #001e15;
   font-size: 13px;
   font-weight: 700;
@@ -431,9 +447,6 @@ dd {
 
 .class-row-button {
   width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: inherit;
   text-align: left;
 }
