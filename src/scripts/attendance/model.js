@@ -54,7 +54,7 @@ export function newAttendance(startedOn = localDateIso()) {
 }
 
 export function validateAttendance(data) {
-  if (!data || data.schemaVersion !== ATTENDANCE_SCHEMA_VERSION || typeof data.records !== 'object' || Array.isArray(data.records)) {
+  if (!data || data.schemaVersion !== ATTENDANCE_SCHEMA_VERSION || (!data.records || typeof data.records !== 'object') || Array.isArray(data.records)) {
     throw new Error('This attendance file has an unsupported format.');
   }
   parseIsoDate(data.startedOn);
@@ -71,6 +71,21 @@ export function validateAttendance(data) {
   }
   if (data.updatedAt !== null && (typeof data.updatedAt !== 'string' || !Number.isFinite(Date.parse(data.updatedAt)))) {
     throw new Error('The attendance data has an invalid update timestamp.');
+  }
+  for (const history of [data.history, data.historyPending]) {
+    if (history === undefined) continue;
+    if (!history || typeof history !== 'object' || Array.isArray(history)) throw new Error('Invalid attendance history.');
+    for (const [date, classes] of Object.entries(history)) {
+      parseIsoDate(date);
+      if (!Array.isArray(classes)) throw new Error('Invalid historical classes.');
+      const ids = new Set();
+      for (const { entry, subject } of classes) {
+        if (!entry?.id || ids.has(entry.id) || !entry.subjectId || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.start)
+          || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.end) || subject?.id !== entry.subjectId
+          || typeof subject.name !== 'string' || typeof subject.icon !== 'string') throw new Error('Invalid historical class.');
+        ids.add(entry.id);
+      }
+    }
   }
   return data;
 }
@@ -94,7 +109,7 @@ export function markClassAttendance(attendance, dateIso, classId, status, now = 
   if (dateIso < next.startedOn) next.startedOn = dateIso;
   next.records[dateIso] ??= {};
 
-  if (status === 'unverified') {
+  if (status === 'unverified' && (!next.history || next.history[dateIso]?.some(item => item.entry.id === classId))) {
     delete next.records[dateIso][classId];
     if (!Object.keys(next.records[dateIso]).length) delete next.records[dateIso];
   } else {
@@ -125,6 +140,85 @@ function listTrackedDates(timetable, attendance, now) {
   return dates;
 }
 
+// Freeze elapsed classes before a timetable can change. Optional history keeps v1 data readable.
+export function captureAttendanceHistory(timetable, attendance, now = new Date()) {
+  if (!timetable && !attendance?.historyPending) return attendance;
+  const next = cloneAttendance(attendance || newAttendance(getStartedOn(timetable, attendance, localDateIso(now))));
+  next.history ??= {};
+  next.historyPending ??= {};
+  // Finish a previously captured day's automatic attendance even if the app was closed.
+  for (const [date, classes] of Object.entries(next.historyPending)) {
+    const remaining = [];
+    for (const item of classes) {
+      if (resolveClassStatus(item.entry, date, next, now) === 'pending') {
+        remaining.push(item);
+      } else {
+        next.history[date] ??= [];
+        if (!next.history[date].some(saved => saved.entry.id === item.entry.id)) next.history[date].push(item);
+      }
+    }
+    if (remaining.length) next.historyPending[date] = remaining;
+    else delete next.historyPending[date];
+  }
+  if (!timetable) return validateAttendance(next);
+  const today = localDateIso(now);
+  const timetableStart = timetable.savedAt ? localDateIso(new Date(timetable.savedAt)) : today;
+  const dates = new Set([...listTrackedDates(timetable, next, now), ...Object.keys(next.records)]);
+  for (const date of dates) {
+    const existing = next.history[date] || [];
+    if (date < today && Object.hasOwn(next.history, date)) continue;
+    const day = dayNameFromIso(date);
+    // An older timetable revision cannot be recovered from today's schedule.
+    const classes = (date >= timetableStart ? timetable.days[day] || [] : []).filter(entry =>
+      resolveClassStatus(entry, date, next, now) !== 'pending');
+    next.history[date] = [...existing];
+    for (const entry of classes) {
+      if (existing.some(item => item.entry.id === entry.id)) continue;
+      const subject = timetable.subjects.find(item => item.id === entry.subjectId);
+      if (subject) next.history[date].push(cloneAttendance({ entry, subject }));
+    }
+  }
+  const pending = (timetable.days[dayNameFromIso(today)] || [])
+    .filter(entry => resolveClassStatus(entry, today, next, now) === 'pending')
+    .map(entry => ({ entry, subject: timetable.subjects.find(subject => subject.id === entry.subjectId) }))
+    .filter(item => item.subject);
+  if (pending.length) next.historyPending[today] = cloneAttendance(pending);
+  else delete next.historyPending[today];
+  return validateAttendance(next);
+}
+
+export function attendanceHistoryDates(attendance) {
+  return [...new Set([
+    ...Object.keys(attendance?.records || {}).filter(date => Object.keys(attendance.records[date]).length),
+    ...Object.keys(attendance?.history || {}).filter(date => attendance.history[date].length),
+  ])].sort();
+}
+
+export function getHistoricalClasses(attendance, date) {
+  const classes = (attendance?.history?.[date] || []).map(item => ({
+    ...item, status: attendance.records[date]?.[item.entry.id] || 'unverified',
+  }));
+  // Keep legacy overrides visible even when their timetable entry no longer exists.
+  for (const [id, status] of Object.entries(attendance?.records?.[date] || {})) {
+    if (!classes.some(item => item.entry.id === id)) classes.push({
+      entry: { id }, subject: { name: 'Historical class', icon: 'calendar-check' }, status,
+    });
+  }
+  return classes.sort((a, b) => (a.entry.start || '').localeCompare(b.entry.start || ''));
+}
+
+function statsEntries(timetable, attendance, date) {
+  if (attendance?.history && Object.hasOwn(attendance.history, date)) {
+    return attendance.history[date].map(item => item.entry);
+  }
+  return timetable?.days[dayNameFromIso(date)] || [];
+}
+
+function statsDates(timetable, attendance, now) {
+  return [...new Set([...listTrackedDates(timetable, attendance, now), ...Object.keys(attendance?.history || {})])]
+    .filter(date => date <= localDateIso(now));
+}
+
 export function safeBunkCount(attendedUnits, totalUnits, minPercent = MIN_ATTENDANCE_PERCENT) {
   if (totalUnits <= 0) return 0;
   // Solve (attendedUnits) / (totalUnits + b) >= minPercent / 100
@@ -138,10 +232,9 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
   let absent = 0;
   let cancelled = 0;
 
-  if (timetable) {
-    for (const dateIso of listTrackedDates(timetable, attendance, now)) {
-      const dayName = dayNameFromIso(dateIso);
-      const entries = DAYS.includes(dayName) ? timetable.days[dayName] : [];
+  if (timetable || attendance?.history) {
+    for (const dateIso of statsDates(timetable, attendance, now)) {
+      const entries = statsEntries(timetable, attendance, dateIso);
       for (const entry of entries) {
         if (entry.subjectId !== subjectId) continue;
         const status = resolveClassStatus(entry, dateIso, attendance, now);
@@ -177,10 +270,9 @@ export function computeSemesterStats(timetable, attendance, now = new Date()) {
   let unverifiedDays = 0;
   let absentDays = 0;
 
-  if (timetable) {
-    for (const dateIso of listTrackedDates(timetable, attendance, now)) {
-      const dayName = dayNameFromIso(dateIso);
-      const entries = DAYS.includes(dayName) ? timetable.days[dayName] : [];
+  if (timetable || attendance?.history) {
+    for (const dateIso of statsDates(timetable, attendance, now)) {
+      const entries = statsEntries(timetable, attendance, dateIso);
       if (!entries.length) continue;
 
       const sessions = [

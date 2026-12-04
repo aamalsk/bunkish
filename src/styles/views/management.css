@@ -1,0 +1,18 @@
+.history-calendar { margin: 22px 0; }
+.history-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+.history-month-label { display: grid; gap: 4px; min-width: 0; font-size: 12px; text-align: center; }
+.history-month-label select { max-width: 100%; background: #0a100d; color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font: inherit; font-size: 16px; }
+.history-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.history-weekday { text-align: center; color: var(--muted); font-size: 12px; padding-bottom: 10px; }
+.history-date { position: relative; min-height: 44px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: #727a76; font: inherit; }
+.history-date.has-records { color: #f6f6f6; cursor: pointer; }
+.history-date.has-records::after { content: ''; position: absolute; bottom: 4px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: var(--green); }
+.history-date[aria-pressed="true"] { background: #082b20; border-color: var(--green); color: var(--green); }
+.history-legend { margin-top: 12px; font-size: 12px; }
+.history-navigation button:disabled { opacity: .3; }
+.history-classes .class-copy { min-width: 0; }
+.history-classes h3 { overflow-wrap: anywhere; }
+.history-calendar button:focus-visible, .history-month-label select:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+
+#management-view button { font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#management-view button:disabled { cursor: default; }

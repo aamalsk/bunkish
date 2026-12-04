@@ -23,7 +23,7 @@ async function startApp() {
     function updateLabels() {
       const data = semesters.read();
       const name = data.semesters.find(item => item.id === data.activeId).name;
-      for (const id of ['attendance', 'timetable']) {
+      for (const id of ['attendance', 'timetable', 'management']) {
         const view = document.querySelector(`#${id}-view`);
         let label = view.querySelector('.active-semester-label');
         if (!label) {
@@ -40,7 +40,7 @@ async function startApp() {
       loading = true;
       attendance?.destroy();
       if (mountedId) {
-        for (const name of ['attendance', 'timetable']) {
+        for (const name of ['attendance', 'timetable', 'management']) {
           const template = document.createElement('template');
           template.innerHTML = templates[`src/views/${name}.html`];
           document.querySelector(`#${name}-view`).replaceWith(template.content.firstElementChild);
@@ -55,6 +55,7 @@ async function startApp() {
       });
       const nextTimetable = setupTimetable(document, storage.timetable, {
         onChange: saved => nextAttendance.setTimetable(saved),
+        onBeforeSave: () => nextAttendance.flushHistory(),
       });
       attendance = nextAttendance;
       timetable = nextTimetable;

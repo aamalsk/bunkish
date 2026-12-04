@@ -67,3 +67,18 @@ test('Settings navigation resolves freshly mounted semester views', () => {
   assert.equal(views['#attendance-view'].hidden, true);
   assert.equal(buttons[1].attributes['aria-current'], 'page');
 });
+
+test('Attendance Management participates in navigation and resolves replaced semester views', () => {
+  const buttons = [createButton('attendance'), createButton('management')];
+  const views = { '#attendance-view': { hidden: false }, '#management-view': { hidden: true } };
+  const root = { title: '', querySelectorAll: () => buttons, querySelector: selector => views[selector] };
+  const navigation = setupNavigation(root, { scrollTo() {} });
+  buttons[1].click();
+  assert.equal(root.title, 'Bunkish · Attendance Management');
+  assert.equal(views['#management-view'].hidden, false);
+  assert.equal(views['#attendance-view'].hidden, true);
+  views['#management-view'] = { hidden: true };
+  navigation.showView('management');
+  assert.equal(views['#management-view'].hidden, false);
+  assert.equal(buttons[1].attributes['aria-current'], 'page');
+});

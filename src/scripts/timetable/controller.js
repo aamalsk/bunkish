@@ -8,7 +8,7 @@ import { createTimetableStorage } from '../storage/timetable-storage.js';
 export function setupTimetable(
   root = document,
   storage = createTimetableStorage(),
-  { onChange = () => {} } = {},
+  { onChange = () => {}, onBeforeSave = async () => {} } = {},
 ) {
   const view = root.querySelector('#timetable-view');
   const content = view.querySelector('[data-timetable-content]');
@@ -164,6 +164,7 @@ export function setupTimetable(
     render();
     try {
       const saved = { ...clone(state.data), savedAt: new Date().toISOString() };
+      await onBeforeSave();
       await storage.save(saved);
       state.saved = saved;
       state.data = null;

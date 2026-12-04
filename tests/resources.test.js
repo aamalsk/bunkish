@@ -19,7 +19,7 @@ async function filesIn(directory) {
 test('the entry point and fragments reference existing assets and unique IDs', async () => {
   const entry = await read('index.html');
   const fragmentPaths = [...entry.matchAll(/data-partial="([^"]+)"/g)].map(match => match[1]);
-  assert.equal(fragmentPaths.length, 6);
+  assert.equal(fragmentPaths.length, 7);
   const fragments = await Promise.all(fragmentPaths.map(read));
   const html = [entry, ...fragments].join('\n');
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);

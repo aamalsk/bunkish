@@ -25,7 +25,7 @@ export function formatCount(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
-function renderStatusPill(status) {
+export function renderStatusPill(status) {
   if (status === 'verified') {
     return `<span class="class-status marked">${icon('check')}Marked</span>`;
   }
@@ -214,15 +214,15 @@ export function renderSubjectPopup({ entry, subject, status, stats }) {
     pending: 'Upcoming today',
   }[status];
 
-  return `<p class="attendance-popup-time">${escapeHtml(formatTimeRange(entry.start, entry.end))} · <span>${escapeHtml(statusLabel)}</span></p>
-    <dl class="attendance-popup-stats">
+  return `<p class="attendance-popup-time">${entry.start ? escapeHtml(formatTimeRange(entry.start, entry.end)) : 'Original class details unavailable'} · <span>${escapeHtml(statusLabel)}</span></p>
+    ${entry.subjectId ? `<dl class="attendance-popup-stats">
       <div><dt>Attendance percentage</dt><dd>${stats.percentage.toFixed(1)}%</dd></div>
       <div><dt><i class="dot verified"></i>Verified</dt><dd>${stats.verified}</dd></div>
       <div><dt><i class="dot unverified"></i>Unverified</dt><dd>${stats.unverified}</dd></div>
       <div><dt><i class="dot absent"></i>Absent</dt><dd>${stats.absent}</dd></div>
       <div><dt><i class="dot cancelled"></i>Cancelled</dt><dd>${stats.cancelled}</dd></div>
       <div><dt>Classes safely bunkable</dt><dd class="${stats.safe ? 'safe-value' : 'risk-value'}">${stats.safeLeaveClasses} ${stats.safeLeaveClasses === 1 ? 'class' : 'classes'}</dd></div>
-    </dl>
+    </dl>` : '<p class="muted">This older record has no saved subject or time. Its subject statistics cannot be recovered.</p>'}
     <div class="attendance-popup-actions">
       <button type="button" class="primary-button" data-modal-action="mark-verified" data-id="${escapeHtml(entry.id)}">${icon('check')}Mark Present</button>
       <button type="button" class="danger-button" data-modal-action="mark-absent" data-id="${escapeHtml(entry.id)}">Mark Absent</button>

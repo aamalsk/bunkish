@@ -1,12 +1,16 @@
+import { renderManagement } from './management-render.js';
 import { createAttendanceStorage } from '../storage/attendance-storage.js';
 import {
+  attendanceHistoryDates,
+  captureAttendanceHistory,
   computeSubjectStats,
+  getHistoricalClasses,
+  getTodaySchedule,
   localDateIso,
   markClassAttendance,
   newAttendance,
 } from './model.js';
 import { renderAttendance, renderSubjectPopup } from './render.js';
-import { getTodaySchedule } from './model.js';
 import { escapeHtml } from '../timetable/render.js';
 
 export function setupAttendance(
@@ -16,9 +20,43 @@ export function setupAttendance(
 ) {
   const view = root.querySelector('#attendance-view');
   const content = view.querySelector('[data-attendance-content]');
-  const dialog = view.querySelector('[data-attendance-dialog]');
-  const dialogContent = dialog.querySelector('[data-dialog-content]');
-  const dialogError = dialog.querySelector('[data-dialog-error]');
+  const management = root.querySelector('#management-view');
+  const historyContent = management?.querySelector('[data-management-content]');
+  const attendanceDialog = view.querySelector('[data-attendance-dialog]');
+  const historyDialog = management?.querySelector('[data-attendance-dialog]');
+  let dialog = attendanceDialog;
+  let dialogContent = dialog.querySelector('[data-dialog-content]');
+  let dialogError = dialog.querySelector('[data-dialog-error]');
+  let selectedDate = null;
+  let editingDate = null;
+  let editingId = null;
+  let loaded = false;
+  let destroyed = false;
+  let pendingSaves = 0;
+  let queue = Promise.resolve();
+  let dirty = false;
+
+  function persist(data) {
+    pendingSaves++;
+    const result = queue.catch(() => {}).then(() => storage.save(data));
+    queue = result;
+    result.finally(() => { pendingSaves--; }).catch(() => {});
+    return result;
+  }
+
+  function capture() {
+    if (!loaded || destroyed || state.saving) return;
+    const updated = captureAttendanceHistory(state.timetable, state.attendance, now());
+    if (JSON.stringify(updated) !== JSON.stringify(state.attendance) || dirty) {
+      state.attendance = updated;
+      dirty = false;
+      void persist(updated).catch(error => {
+        dirty = true;
+        state.message = `Could not save attendance history. ${error.message}`;
+        if (!destroyed) render(false);
+      });
+    }
+  }
   const previewMarkup = content.innerHTML;
 
   const state = {
@@ -40,7 +78,7 @@ export function setupAttendance(
 
   function scheduleRefresh() {
     clearTimer();
-    if (state.active !== 'attendance' || !state.timetable) return;
+    if (!['attendance', 'management'].includes(state.active) || !state.timetable) return;
     if (typeof root.defaultView?.setTimeout !== 'function') return;
     const current = now();
     const msUntilNextMinute = (60 - current.getSeconds()) * 1000 - current.getMilliseconds() + 50;
@@ -50,24 +88,33 @@ export function setupAttendance(
     }, Math.max(250, msUntilNextMinute));
   }
 
-  function render() {
+  function render(updateHistory = true) {
+    if (destroyed) return;
+    if (updateHistory) capture();
     const notice = state.message
       ? `<p class="timetable-notice" role="status">${escapeHtml(state.message)}</p>`
       : '';
+    if (historyContent) {
+      const dates = attendanceHistoryDates(state.attendance);
+      if (!dates.includes(selectedDate)) selectedDate = dates.at(-1) || null;
+      historyContent.innerHTML = `${notice}${renderManagement(state.attendance, selectedDate)}`;
+    }
     content.innerHTML = `${notice}${renderAttendance(state.timetable, state.attendance, now(), {
       previewMarkup,
       showSetupPrompt: !state.promptDismissed,
     })}`;
   }
 
-  function openClassPopup(classId) {
-    if (!state.timetable) return;
+  function openClassPopup(classId, date = null) {
+    if (!state.timetable && !date) return;
     const currentNow = now();
-    const todayClasses = getTodaySchedule(state.timetable, state.attendance, currentNow);
+    const todayClasses = date ? getHistoricalClasses(state.attendance, date) : getTodaySchedule(state.timetable, state.attendance, currentNow);
     const match = todayClasses.find(item => item.entry.id === classId);
     if (!match) return;
 
     const stats = computeSubjectStats(state.timetable, state.attendance, match.subject.id, currentNow);
+    editingDate = date || localDateIso(currentNow);
+    editingId = classId;
     dialog.querySelector('h2').textContent = match.subject.name;
     dialogContent.innerHTML = renderSubjectPopup({ ...match, stats });
     dialogError.hidden = true;
@@ -77,13 +124,18 @@ export function setupAttendance(
 
   async function markClass(classId, status) {
     const currentNow = now();
-    const todayIso = localDateIso(currentNow);
-    const base = state.attendance || newAttendance(todayIso);
-    const updated = markClassAttendance(base, todayIso, classId, status, currentNow);
-    if (state.saving) return;
+    if (state.saving || destroyed || editingId !== classId || !editingDate) return;
+    if (!loaded) throw new Error('Attendance could not be loaded. Restart the app before editing.');
+    const dateIso = editingDate;
+    let base = state.attendance || newAttendance(dateIso);
+    if (!getHistoricalClasses(base, dateIso).find(item => item.entry.id === classId)?.entry.subjectId
+      && base.records[dateIso]?.[classId]) {
+      base = { ...base, history: { ...base.history, [dateIso]: base.history?.[dateIso] || [] } };
+    }
+    const updated = captureAttendanceHistory(state.timetable, markClassAttendance(base, dateIso, classId, status, currentNow), currentNow);
     state.saving = true;
     try {
-      await storage.save(updated);
+      await persist(updated);
       state.attendance = updated;
       state.message = '';
       dialog.close();
@@ -107,26 +159,46 @@ export function setupAttendance(
     }
   });
 
-  dialog.querySelector('[data-close-dialog]').addEventListener('click', () => dialog.close());
-  dialogContent.addEventListener('click', async event => {
-    const button = event.target.closest('[data-modal-action]');
-    if (!button) return;
-    const modalAction = button.dataset.modalAction;
-    try {
-      if (modalAction === 'mark-verified') await markClass(button.dataset.id, 'verified');
-      else if (modalAction === 'mark-absent') await markClass(button.dataset.id, 'absent');
-      else if (modalAction === 'mark-cancelled') await markClass(button.dataset.id, 'cancelled');
-      else if (modalAction === 'mark-unverified') await markClass(button.dataset.id, 'unverified');
-    } catch (error) {
-      dialogError.textContent = error.message || 'Could not save attendance.';
-      dialogError.hidden = false;
-    }
+  historyContent?.addEventListener('click', event => {
+    const button = event.target.closest('button[data-history-action]');
+    if (!button || state.saving) return;
+    const { historyAction: action, date, month, id } = button.dataset;
+    const dates = attendanceHistoryDates(state.attendance);
+    if (action === 'date' && dates.includes(date)) selectedDate = date;
+    else if (action === 'month') selectedDate = dates.filter(item => item.startsWith(month)).at(-1) || selectedDate;
+    else if (action === 'inspect' && dates.includes(date)) { openClassPopup(id, date); return; }
+    render();
   });
+  historyContent?.addEventListener('change', event => {
+    if (!event.target.matches('[data-history-month]')) return;
+    selectedDate = attendanceHistoryDates(state.attendance).filter(date => date.startsWith(event.target.value)).at(-1) || selectedDate;
+    render();
+  });
+  for (const boundDialog of [attendanceDialog, historyDialog].filter(Boolean)) {
+    boundDialog.addEventListener('cancel', event => { if (state.saving) event.preventDefault(); });
+    boundDialog.querySelector('[data-close-dialog]').addEventListener('click', () => { if (!state.saving) boundDialog.close(); });
+    boundDialog.querySelector('[data-dialog-content]').addEventListener('click', async event => {
+      const button = event.target.closest('[data-modal-action]');
+      if (!button) return;
+      const status = {
+        'mark-verified': 'verified', 'mark-absent': 'absent',
+        'mark-cancelled': 'cancelled', 'mark-unverified': 'unverified',
+      }[button.dataset.modalAction];
+      if (!status) return;
+      try {
+        await markClass(button.dataset.id, status);
+      } catch (error) {
+        dialogError.textContent = error.message || 'Could not save attendance.';
+        dialogError.hidden = false;
+      }
+    });
+  }
 
   const ready = (async () => {
     try {
       const result = await storage.read();
       state.attendance = result.data;
+      loaded = true;
     } catch (error) {
       state.message = `Could not load saved attendance. ${error.message}`;
     }
@@ -136,23 +208,28 @@ export function setupAttendance(
 
   return {
     ready,
-    isBusy() { return state.saving; },
+    isBusy() { return state.saving || pendingSaves > 0; },
+    async flushHistory() { capture(); await queue; },
     setTimetable(timetable) {
+      capture();
       state.timetable = timetable;
       render();
       scheduleRefresh();
     },
     onNavigate(name) {
       state.active = name;
-      if (name !== 'attendance') {
-        if (dialog.open) dialog.close();
-        clearTimer();
-      } else {
-        render();
-        scheduleRefresh();
-      }
+      if (dialog.open) dialog.close();
+      dialog = name === 'management' && historyDialog ? historyDialog : attendanceDialog;
+      dialogContent = dialog.querySelector('[data-dialog-content]');
+      dialogError = dialog.querySelector('[data-dialog-error]');
+      editingDate = null;
+      editingId = null;
+      if (['attendance', 'management'].includes(name)) render();
+      scheduleRefresh();
     },
     destroy() {
+      destroyed = true;
+      if (dialog.open) dialog.close();
       clearTimer();
     },
   };

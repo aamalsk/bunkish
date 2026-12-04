@@ -5,6 +5,7 @@ export function setupNavigation(root = document, browser = window, onNavigate = 
     attendance: '#attendance-view',
     timetable: '#timetable-view',
     settings: '#settings-view',
+    management: '#management-view',
   };
 
   function showView(name) {
@@ -23,7 +24,7 @@ export function setupNavigation(root = document, browser = window, onNavigate = 
       else button.removeAttribute('aria-current');
     });
 
-    root.title = name === 'timetable'
+    root.title = name === 'management' ? 'Bunkish · Attendance Management' : name === 'timetable'
       ? 'Bunkish · Time Table'
       : name === 'settings' ? 'Bunkish · Settings' : 'Bunkish · Attendance Preview';
     onNavigate(name);

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DAYS } from '../src/scripts/timetable/model.js';
 import { setupAttendance } from '../src/scripts/attendance/controller.js';
+import { newAttendance, computeSubjectStats } from '../src/scripts/attendance/model.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import { createAttendanceStorage } from '../src/scripts/storage/attendance-storage.js';
 
 function element() {
@@ -69,8 +71,19 @@ function screen({ now, onOpenTimetable = () => {}, storage = memoryStorage() }) 
     '[data-attendance-dialog]': dialog,
   })[selector];
 
+  const historyContent = element();
+  const historyDialog = element();
+  const historyDialogContent = element();
+  const historyError = element();
+  historyDialog.querySelector = selector => ({
+    '[data-dialog-content]': historyDialogContent, '[data-dialog-error]': historyError,
+    '[data-close-dialog]': element(), h2: element(),
+  })[selector];
+  const management = { querySelector: selector => ({
+    '[data-management-content]': historyContent, '[data-attendance-dialog]': historyDialog,
+  })[selector] };
   const root = {
-    querySelector: selector => (selector === '#attendance-view' ? view : null),
+    querySelector: selector => ({ '#attendance-view': view, '#management-view': management })[selector],
     defaultView: null,
   };
 
@@ -82,6 +95,16 @@ function screen({ now, onOpenTimetable = () => {}, storage = memoryStorage() }) 
     dialog,
     dialogContent,
     dialogTitle,
+    historyContent, historyDialog, historyError,
+    async history(action, dataset = {}) {
+      await historyContent.events.click({ target: { closest: () => ({ dataset: { historyAction: action, ...dataset } }) } });
+    },
+    async historyMonth(value) {
+      await historyContent.events.change({ target: { matches: () => true, value } });
+    },
+    async historyModal(status, id) {
+      await historyDialogContent.events.click({ target: { closest: () => ({ dataset: { modalAction: `mark-${status}`, id } }) } });
+    },
     async click(action, dataset = {}) {
       const button = { dataset: { action, ...dataset } };
       await content.events.click({ target: { closest: () => button } });
@@ -180,4 +203,105 @@ test('class cancellation updates the popup and card, survives restart, and can b
   assert.ok(!restarted.content.innerHTML.includes('class-status cancelled-status'));
   app.destroy();
   restarted.destroy();
+});
+
+function sparseHistory() {
+  const data = newAttendance('2025-12-31');
+  data.history = {};
+  for (const date of ['2025-12-31', '2026-03-04', '2026-12-02']) {
+    data.history[date] = sampleTimetable().days.Wednesday.map(entry => ({
+      entry, subject: sampleTimetable().subjects.find(subject => subject.id === entry.subjectId),
+    }));
+  }
+  return data;
+}
+
+test('management defaults to latest records, skips empty months, crosses years, and selects dates', async () => {
+  const storage = memoryStorage();
+  await storage.save(sparseHistory());
+  const app = screen({ storage, now: () => new Date(2026, 11, 4, 16) });
+  await app.ready;
+  app.onNavigate('management');
+  assert.match(app.historyContent.innerHTML, /value="2026-12" selected/);
+  assert.match(app.historyContent.innerHTML, /data-month="2026-03"/);
+  assert.doesNotMatch(app.historyContent.innerHTML, /option value="2026-11"/);
+  await app.history('month', { month: '2026-03' });
+  assert.match(app.historyContent.innerHTML, /value="2026-03" selected/);
+  await app.history('month', { month: '2025-12' });
+  assert.match(app.historyContent.innerHTML, /value="2025-12" selected/);
+  assert.match(app.historyContent.innerHTML, /31 December 2025/);
+  await app.historyMonth('2026-12');
+  await app.history('date', { date: '2026-12-01' });
+  assert.match(app.historyContent.innerHTML, /2 December 2026/);
+  app.destroy();
+});
+
+test('historical edits persist all four statuses without duplicates and survive restart', async () => {
+  const storage = memoryStorage();
+  await storage.save(sparseHistory());
+  const now = () => new Date(2026, 11, 4, 16);
+  const app = screen({ storage, now });
+  await app.ready;
+  app.onNavigate('management');
+  for (const status of ['absent', 'cancelled', 'verified', 'unverified']) {
+    await app.history('inspect', { date: '2026-03-04', id: 'c-bc' });
+    assert.equal(app.historyDialog.open, true);
+    await app.historyModal(status, 'c-bc');
+    assert.equal(app.historyDialog.open, false);
+    const saved = (await storage.read()).data;
+    assert.equal(saved.records['2026-03-04']?.['c-bc'] || 'unverified', status);
+    assert.equal(saved.history['2026-03-04'].length, 3);
+    const stats = computeSubjectStats(null, saved, 's-bc', now());
+    assert.equal(stats.absent, status === 'absent' ? 1 : 0);
+    assert.equal(stats.cancelled, status === 'cancelled' ? 1 : 0);
+    assert.equal(stats.total, status === 'cancelled' ? 2 : 3);
+  }
+  const restarted = screen({ storage, now });
+  await restarted.ready;
+  assert.match(restarted.historyContent.innerHTML, /Business Communication/);
+  app.destroy(); restarted.destroy();
+});
+
+test('history save failures keep the editor open and preserve persisted attendance', async () => {
+  const storage = memoryStorage();
+  await storage.save(sparseHistory());
+  const app = screen({ now: () => new Date(2026, 11, 4), storage: {
+    read: () => storage.read(), save: async () => { throw new Error('Storage full'); },
+  } });
+  await app.ready;
+  app.onNavigate('management');
+  await app.history('inspect', { date: '2026-03-04', id: 'c-bc' });
+  await app.historyModal('absent', 'c-bc');
+  assert.equal(app.historyDialog.open, true);
+  assert.match(app.historyError.textContent, /Storage full/);
+  assert.deepEqual((await storage.read()).data.records, {});
+  app.destroy();
+});
+
+test('management remounts with only active semester history and isolates edits with identical class IDs', async () => {
+  const values = new Map();
+  const semesters = createSemesterStorage({ platform: 'web', local: {
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key),
+  } });
+  const first = semesters.read().activeId;
+  await semesters.stores(first).attendance.save(sparseHistory());
+  const second = semesters.create('Second');
+  semesters.activate(second);
+  const now = () => new Date(2026, 11, 4);
+  const empty = screen({ now, storage: semesters.stores(second).attendance });
+  await empty.ready;
+  assert.match(empty.historyContent.innerHTML, /No attendance history yet/);
+  empty.destroy();
+  const secondData = sparseHistory();
+  delete secondData.history['2025-12-31'];
+  await semesters.stores(second).attendance.save(secondData);
+  const app = screen({ now, storage: semesters.stores(second).attendance });
+  await app.ready;
+  app.onNavigate('management');
+  assert.doesNotMatch(app.historyContent.innerHTML, /option value="2025-12"/);
+  await app.history('inspect', { date: '2026-03-04', id: 'c-bc' });
+  await app.historyModal('cancelled', 'c-bc');
+  assert.deepEqual((await semesters.stores(first).attendance.read()).data, sparseHistory());
+  assert.equal((await semesters.stores(second).attendance.read()).data.records['2026-03-04']['c-bc'], 'cancelled');
+  app.destroy();
 });
