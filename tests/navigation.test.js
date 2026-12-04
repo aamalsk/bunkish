@@ -18,9 +18,10 @@ function createButton(view, active = false) {
 
 test('navigation switches screens, titles, and accessible active state both ways', () => {
   const buttons = [createButton('attendance', true), createButton('timetable')];
+  const viewScrolls = [];
   const views = {
-    '#attendance-view': { hidden: false },
-    '#timetable-view': { hidden: true },
+    '#attendance-view': { hidden: false, scrollTo: (...position) => viewScrolls.push(['attendance', ...position]) },
+    '#timetable-view': { hidden: true, scrollTo: (...position) => viewScrolls.push(['timetable', ...position]) },
   };
   const root = {
     title: 'Bunkish · Attendance Preview',
@@ -50,6 +51,7 @@ test('navigation switches screens, titles, and accessible active state both ways
   assert.equal(buttons[0].attributes['aria-current'], 'page');
   assert.equal(buttons[1].attributes['aria-current'], undefined);
   assert.deepEqual(scrolls, [[0, 0], [0, 0]]);
+  assert.deepEqual(viewScrolls, [['timetable', 0, 0], ['attendance', 0, 0]]);
 });
 
 test('Settings navigation resolves freshly mounted semester views', () => {

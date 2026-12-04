@@ -98,7 +98,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   assert.ok(app.content.innerHTML.includes('No timetable yet'));
   await app.click('setup');
   assert.ok(app.content.innerHTML.includes('Add Subject'));
-  assert.equal(app.header.hidden, true);
+  assert.equal(app.header.hidden, false);
 
   await app.click('add-subject');
   app.submit('subject', { name: 'Economics', icon: 'chart' });
@@ -140,7 +140,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   assert.equal(restarted.header.hidden, false);
   await restarted.click('review-day', { day: 'Tuesday' });
   assert.ok(restarted.content.innerHTML.includes('8:00'));
-  assert.equal(restarted.header.hidden, true);
+  assert.equal(restarted.header.hidden, false);
 });
 
 test('controller preserves data and offers retry after picker denial or a failed native save', async () => {
@@ -198,7 +198,7 @@ test('a native read error still restores the unfinished draft and permits tab sw
   restarted.onNavigate('attendance');
   assert.equal(restarted.header.hidden, false);
   restarted.onNavigate('timetable');
-  assert.equal(restarted.header.hidden, true);
+  assert.equal(restarted.header.hidden, false);
 });
 
 
@@ -210,7 +210,7 @@ test('storage setup can go back without opening the picker or creating a draft',
   await app.startSetup();
   assert.ok(app.content.innerHTML.includes('Bunkish prefers the Documents folder.'));
   assert.ok(app.content.innerHTML.includes('Cloud sync is not available yet.'));
-  assert.equal(app.header.hidden, true);
+  assert.equal(app.header.hidden, false);
   await app.click('storage-back');
   assert.ok(app.content.innerHTML.includes('No timetable yet'));
   assert.equal(app.header.hidden, false);

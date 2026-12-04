@@ -27,6 +27,7 @@ export function setupNavigation(root = document, browser = window, onNavigate = 
       ? 'Bunkish · Time Table'
       : name === 'settings' ? 'Bunkish · Settings' : 'Bunkish · Attendance Preview';
     onNavigate(name);
+    root.querySelector(views[name])?.scrollTo?.(0, 0);
     browser.scrollTo(0, 0);
   }
 

@@ -15,15 +15,10 @@ export function setupTimetable(
   const dialog = view.querySelector('[data-timetable-dialog]');
   const dialogContent = dialog.querySelector('[data-dialog-content]');
   const dialogError = dialog.querySelector('[data-dialog-error]');
-  const appHeader = root.querySelector('.app-header');
   const state = {
     data: null, saved: null, baseSavedAt: null, stage: 'empty', day: 'Monday',
     connected: false, busy: true, message: '', initializedSchedule: false, active: 'attendance', conflict: false,
   };
-
-  function updateHeader() {
-    appHeader.hidden = state.active === 'timetable' && !['empty', 'saved'].includes(state.stage);
-  }
 
   function render({ focus = false } = {}) {
     const data = state.data;
@@ -39,7 +34,6 @@ export function setupTimetable(
     view.classList.toggle('workflow-active', !['empty', 'saved'].includes(state.stage));
     view.setAttribute('aria-busy', String(state.busy));
     content.querySelectorAll('button').forEach(button => { button.disabled = state.busy; });
-    updateHeader();
     if (focus && state.active === 'timetable') content.querySelector('[data-screen-heading]')?.focus();
   }
 
@@ -59,7 +53,7 @@ export function setupTimetable(
     state.message = '';
     draft();
     render({ focus: true });
-    if (state.active === 'timetable') root.defaultView?.scrollTo(0, 0);
+    if (state.active === 'timetable') view.scrollTo?.(0, 0);
   }
 
   function openDialog(title, html) {
@@ -366,7 +360,6 @@ export function setupTimetable(
     onNavigate(name) {
       state.active = name;
       if (name !== 'timetable' && dialog.open) dialog.close();
-      updateHeader();
     },
   };
 }
