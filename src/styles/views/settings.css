@@ -35,11 +35,15 @@
   overflow-wrap: anywhere;
 }
 
-.settings-row small {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 12px;
+.settings-option {
+  min-height: 77.805px;
+  padding: 16.6725px 4px;
+}
+
+.settings-option-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .settings-chevron {

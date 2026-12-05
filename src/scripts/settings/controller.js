@@ -13,7 +13,6 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
 
   function render() {
     const data = semesters.read();
-    const active = data.semesters.find(item => item.id === data.activeId);
     content.innerHTML = `${page === 'semesters' ? `<div class="workflow-heading">
       <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
       <h2 data-screen-heading tabindex="-1">Semesters</h2>
@@ -27,10 +26,10 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     <button class="settings-row semester-add" data-settings-action="add">${icon('plus')}Add semester</button></div>`
       : `<h2 class="timetable-title" data-screen-heading tabindex="-1">Settings</h2>
       <p class="settings-description">Manage your semesters and app preferences.</p>
-      <div class="settings-list"><button class="settings-row" data-settings-action="semesters">
-        <span>Semesters<small>${escapeHtml(active.name)} · Active</small></span>${icon('back', 'settings-chevron')}
-      </button><button class="settings-row" data-settings-action="restore">
-        <span>Restore from folder or ZIP file<small>Validate a backup before replacing current data</small></span>${icon('back', 'settings-chevron')}
+      <div class="settings-list"><button class="settings-row settings-option" data-settings-action="semesters">
+        <span class="settings-option-label">${icon('school')}<span>Semesters</span></span>
+      </button><button class="settings-row settings-option" data-settings-action="restore">
+        <span class="settings-option-label">${icon('restore')}<span>Restore from folder or ZIP file</span></span>
       </button></div>`}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
