@@ -8,7 +8,7 @@ import { createTimetableStorage } from '../storage/timetable-storage.js';
 export function setupTimetable(
   root = document,
   storage = createTimetableStorage(),
-  { onChange = () => {}, onBeforeSave = async () => {} } = {},
+  { onChange = () => {}, onBeforeSave = async () => {}, onBackStateChange = () => {} } = {},
 ) {
   const view = root.querySelector('#timetable-view');
   const content = view.querySelector('[data-timetable-content]');
@@ -62,6 +62,15 @@ export function setupTimetable(
     dialogError.hidden = true;
     dialogError.textContent = '';
     dialog.showModal();
+    onBackStateChange();
+  }
+
+  function leaveSubjects() {
+    draft();
+    state.stage = state.saved ? 'saved' : 'empty';
+    render({ focus: true });
+    state.message = 'Your draft is kept. Choose Set up timetable or Edit Timetable to continue.';
+    render();
   }
 
   function reportError(error) {
@@ -221,13 +230,8 @@ export function setupTimetable(
     if (name === 'edit-timetable') beginEdit();
     if (name === 'review-back') go('schedule', 'Saturday');
     if (name === 'back') {
-      if (state.stage === 'subjects') {
-        draft();
-        state.stage = state.saved ? 'saved' : 'empty';
-        render({ focus: true });
-        state.message = 'Your draft is kept. Choose Set up timetable or Edit Timetable to continue.';
-        render();
-      } else go('subjects');
+      if (state.stage === 'subjects') leaveSubjects();
+      else go('subjects');
     }
     if (name === 'menu') menu();
     if (name === 'save') await save();
@@ -276,7 +280,14 @@ export function setupTimetable(
     if (!button || state.busy) return;
     try { await action(button.dataset.action, button); } catch (error) { reportError(error); }
   });
-  dialog.querySelector('[data-close-dialog]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+  dialog.addEventListener('close', () => { onBackStateChange(); });
+  dialog.querySelector('[data-close-dialog]').addEventListener('click', () => {
+    if (!state.busy) {
+      dialog.close();
+      onBackStateChange();
+    }
+  });
   dialogContent.addEventListener('click', async event => {
     const button = event.target.closest('[data-modal-action]');
     if (!button) return;
@@ -355,12 +366,30 @@ export function setupTimetable(
       try { await startSetup(); } catch (error) { reportError(error); }
     },
     isBusy() { return state.busy; },
+    handleBack() {
+      if (dialog.open) {
+        if (!state.busy) {
+          dialog.close();
+          onBackStateChange();
+        }
+        return true;
+      }
+      if (state.busy) return true;
+      if (state.stage === 'storage') { go('empty'); return true; }
+      if (state.stage === 'subjects') { leaveSubjects(); return true; }
+      if (state.stage === 'schedule') { go('subjects'); return true; }
+      if (state.stage === 'review') { go('schedule', 'Saturday'); return true; }
+      return false;
+    },
     getSaved() {
       return state.saved;
     },
     onNavigate(name) {
       state.active = name;
-      if (name !== 'timetable' && dialog.open) dialog.close();
+      if (name !== 'timetable' && dialog.open) {
+        dialog.close();
+        onBackStateChange();
+      }
     },
   };
 }

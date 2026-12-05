@@ -7,6 +7,7 @@ import { setupSettings } from './settings/controller.js';
 import { createSemesterStorage } from './storage/semester-storage.js';
 import { createRestoreManager } from './storage/restore.js';
 import { setupStorageRecovery } from './storage/recovery.js';
+import { setupBackNavigation } from './back-navigation.js';
 
 async function startApp() {
   const status = document.querySelector('.loading-status');
@@ -16,6 +17,7 @@ async function startApp() {
     const semesters = createSemesterStorage();
     const restoration = createRestoreManager(semesters);
     let navigation;
+    let backNavigation;
     let settings;
     let attendance;
     let timetable;
@@ -55,10 +57,12 @@ async function startApp() {
           navigation?.showView('timetable');
           void timetable.startSetup();
         },
+        onBackStateChange: () => backNavigation?.sync(),
       });
       const nextTimetable = setupTimetable(document, storage.timetable, {
         onChange: saved => nextAttendance.setTimetable(saved),
         onBeforeSave: () => nextAttendance.flushHistory(),
+        onBackStateChange: () => backNavigation?.sync(),
       });
       attendance = nextAttendance;
       timetable = nextTimetable;
@@ -69,6 +73,7 @@ async function startApp() {
       mountedId = id;
       updateLabels();
       loading = false;
+      backNavigation?.sync();
     }
 
     const ready = mount(semesters.read().activeId);
@@ -76,6 +81,7 @@ async function startApp() {
       restoration,
       onChange: (id, options) => mount(id, options),
       isBusy: () => loading || attendance.isBusy() || timetable.isBusy(),
+      onBackStateChange: () => backNavigation?.sync(),
     });
     navigation = setupNavigation(document, window, name => {
       currentView = name;
@@ -83,8 +89,20 @@ async function startApp() {
       attendance.onNavigate(name);
       settings.onNavigate(name);
       if (name === 'settings') settings.refresh();
+      backNavigation?.sync();
+    });
+    backNavigation = setupBackNavigation({
+      getCurrentView: () => currentView,
+      showRootView: () => navigation.showView('attendance'),
+      handlers: {
+        attendance: () => attendance,
+        management: () => attendance,
+        timetable: () => timetable,
+        settings: () => settings,
+      },
     });
     await ready;
+    backNavigation.sync();
     status.remove();
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;

@@ -16,7 +16,7 @@ import { escapeHtml } from '../timetable/render.js';
 export function setupAttendance(
   root = document,
   storage = createAttendanceStorage(),
-  { onOpenTimetable = () => {}, now = () => new Date() } = {},
+  { onOpenTimetable = () => {}, now = () => new Date(), onBackStateChange = () => {} } = {},
 ) {
   const view = root.querySelector('#attendance-view');
   const content = view.querySelector('[data-attendance-content]');
@@ -103,6 +103,7 @@ export function setupAttendance(
       previewMarkup,
       showSetupPrompt: !state.promptDismissed,
     })}`;
+    onBackStateChange();
   }
 
   function openClassPopup(classId, date = null) {
@@ -120,6 +121,7 @@ export function setupAttendance(
     dialogError.hidden = true;
     dialogError.textContent = '';
     dialog.showModal();
+    onBackStateChange();
   }
 
   async function markClass(classId, status) {
@@ -139,6 +141,7 @@ export function setupAttendance(
       state.attendance = updated;
       state.message = '';
       dialog.close();
+      onBackStateChange();
       render();
     } finally {
       state.saving = false;
@@ -176,7 +179,13 @@ export function setupAttendance(
   });
   for (const boundDialog of [attendanceDialog, historyDialog].filter(Boolean)) {
     boundDialog.addEventListener('cancel', event => { if (state.saving) event.preventDefault(); });
-    boundDialog.querySelector('[data-close-dialog]').addEventListener('click', () => { if (!state.saving) boundDialog.close(); });
+    boundDialog.addEventListener('close', () => { onBackStateChange(); });
+    boundDialog.querySelector('[data-close-dialog]').addEventListener('click', () => {
+      if (!state.saving) {
+        boundDialog.close();
+        onBackStateChange();
+      }
+    });
     boundDialog.querySelector('[data-dialog-content]').addEventListener('click', async event => {
       const button = event.target.closest('[data-modal-action]');
       if (!button) return;
@@ -209,6 +218,27 @@ export function setupAttendance(
   return {
     ready,
     isBusy() { return state.saving || pendingSaves > 0; },
+    canHandleBack() {
+      if (destroyed) return false;
+      if (dialog.open) return true;
+      return state.active === 'attendance' && !state.timetable && !state.promptDismissed;
+    },
+    handleBack() {
+      if (destroyed) return false;
+      if (dialog.open) {
+        if (!state.saving) {
+          dialog.close();
+          onBackStateChange();
+        }
+        return true;
+      }
+      if (state.active === 'attendance' && !state.timetable && !state.promptDismissed) {
+        state.promptDismissed = true;
+        render();
+        return true;
+      }
+      return false;
+    },
     async flushHistory() { capture(); await queue; },
     setTimetable(timetable) {
       capture();
@@ -225,12 +255,14 @@ export function setupAttendance(
       editingDate = null;
       editingId = null;
       if (['attendance', 'management'].includes(name)) render();
+      else onBackStateChange();
       scheduleRefresh();
     },
     destroy() {
       destroyed = true;
       if (dialog.open) dialog.close();
       clearTimer();
+      onBackStateChange();
     },
   };
 }

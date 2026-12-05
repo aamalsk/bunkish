@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(TimetableStoragePlugin.class);
         registerPlugin(RestoreStoragePlugin.class);
+        registerPlugin(BackNavigationPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(
             this,

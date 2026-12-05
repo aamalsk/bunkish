@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from '../timetable/render.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {} } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -40,6 +40,14 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     dialogContent.innerHTML = html;
     error.hidden = true;
     dialog.showModal();
+    onBackStateChange();
+  }
+
+  function showMainPage() {
+    page = 'settings';
+    message = '';
+    render();
+    content.querySelector('[data-screen-heading]')?.focus();
   }
 
   function nameForm(id = '') {
@@ -89,11 +97,13 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     if (!button || busy) return;
     const { settingsAction: action, id } = button.dataset;
     try {
-      if (action === 'semesters' || action === 'back') {
-        page = action === 'semesters' ? 'semesters' : 'settings';
+      if (action === 'semesters') {
+        page = 'semesters';
         message = '';
         render();
         content.querySelector('[data-screen-heading]')?.focus();
+      } else if (action === 'back') {
+        showMainPage();
       }
       if (action === 'add') nameForm();
       if (action === 'restore' && restoration) {
@@ -159,13 +169,38 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       });
     } catch (problem) { report(problem); }
   });
-  dialog.querySelector('[data-close-dialog]').addEventListener('click', () => { if (!busy) dialog.close(); });
+  dialog.querySelector('[data-close-dialog]').addEventListener('click', () => {
+    if (!busy) {
+      dialog.close();
+      onBackStateChange();
+    }
+  });
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-  dialog.addEventListener('close', () => { pendingRestore = null; });
+  dialog.addEventListener('close', () => { pendingRestore = null; onBackStateChange(); });
   render();
   return {
     destroy() { pendingRestore = null; },
     refresh: render,
-    onNavigate(name) { if (name !== 'settings' && dialog.open && !busy) dialog.close(); },
+    handleBack() {
+      if (dialog.open) {
+        if (!busy) {
+          dialog.close();
+          onBackStateChange();
+        }
+        return true;
+      }
+      if (busy) return true;
+      if (page === 'semesters') {
+        showMainPage();
+        return true;
+      }
+      return false;
+    },
+    onNavigate(name) {
+      if (name !== 'settings' && dialog.open && !busy) {
+        dialog.close();
+        onBackStateChange();
+      }
+    },
   };
 }
