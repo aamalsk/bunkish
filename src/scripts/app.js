@@ -5,7 +5,7 @@ import { setupTimetable } from './timetable/controller.js';
 import { setupAttendance } from './attendance/controller.js';
 import { setupSettings } from './settings/controller.js';
 import { createSemesterStorage } from './storage/semester-storage.js';
-import { createPortableManager } from './storage/portable-manager.js';
+import { createRestoreManager } from './storage/restore.js';
 import { setupStorageRecovery } from './storage/recovery.js';
 
 async function startApp() {
@@ -13,9 +13,8 @@ async function startApp() {
 
   try {
     loadPartials(templates);
-    let portable;
-    const semesters = createSemesterStorage({ onChange: () => portable?.scheduleSync() });
-    portable = createPortableManager(semesters);
+    const semesters = createSemesterStorage();
+    const restoration = createRestoreManager(semesters);
     let navigation;
     let settings;
     let attendance;
@@ -74,7 +73,7 @@ async function startApp() {
 
     const ready = mount(semesters.read().activeId);
     settings = setupSettings(document, semesters, {
-      portable,
+      restoration,
       onChange: (id, options) => mount(id, options),
       isBusy: () => loading || attendance.isBusy() || timetable.isBusy(),
     });
@@ -86,9 +85,6 @@ async function startApp() {
       if (name === 'settings') settings.refresh();
     });
     await ready;
-    // Resume without prompting. Permission failures remain visible in Settings.
-    void portable.refresh().catch(() => {});
-    window.addEventListener('focus', () => { void portable.refresh().catch(() => {}); });
     status.remove();
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;

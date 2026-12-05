@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from '../timetable/render.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, portable = null } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -9,8 +9,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   let page = 'settings';
   let busy = false;
   let message = '';
-  let portableStatus = portable?.status?.() || {};
-  let unsubscribe;
+  let pendingRestore = null;
 
   function render() {
     const data = semesters.read();
@@ -30,14 +29,9 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       <p class="settings-description">Manage your semesters and app preferences.</p>
       <div class="settings-list"><button class="settings-row" data-settings-action="semesters">
         <span>Semesters<small>${escapeHtml(active.name)} · Active</small></span>${icon('back', 'settings-chevron')}
-      </button><button class="settings-row" data-settings-action="portable-select">
-        <span>Portable data folder<small>Select a folder to copy and restore all Bunkish data</small></span>${icon('back', 'settings-chevron')}
-      </button><button class="settings-row" data-settings-action="portable-restore">
-        <span>Restore from folder<small>Replace current data after validation</small></span>${icon('back', 'settings-chevron')}
-      </button><button class="settings-row" data-settings-action="recovery">
-        <span>Recovery copies<small>Undo a restore or semester deletion</small></span>${icon('back', 'settings-chevron')}
+      </button><button class="settings-row" data-settings-action="restore">
+        <span>Restore from folder or ZIP file<small>Validate a backup before replacing current data</small></span>${icon('back', 'settings-chevron')}
       </button></div>`}
-      ${portableStatus.error || portableStatus.warning ? `<p class="settings-message" role="status">${escapeHtml(portableStatus.error || portableStatus.warning)}</p>` : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
   }
@@ -57,7 +51,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     </form>`);
   }
 
-  async function change(operation) {
+  async function change(operation, { force = false } = {}) {
     if (busy) return;
     if (isBusy()) throw new Error('Please wait for the current save or folder selection to finish.');
     busy = true;
@@ -67,7 +61,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     try {
       await operation();
       const activeId = semesters.read().activeId;
-      await onChange(activeId);
+      try { await onChange(activeId, { force }); }
+      catch (problem) {
+        if (!force) throw problem;
+        message = 'Data restored successfully. Restart Bunkish to reload the restored views.';
+        console.error('Could not reload restored views', problem);
+      }
       if (dialog.open) dialog.close();
     } finally {
       busy = false;
@@ -98,18 +97,16 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         content.querySelector('[data-screen-heading]')?.focus();
       }
       if (action === 'add') nameForm();
-      if (action === 'portable-select' && portable) {
-        await change(async () => {
-          const result = await portable.select();
-          message = result.warning || `Portable folder connected${result.location ? `: ${result.location}` : ''}.`;
-        });
-      }
-      if (action === 'portable-restore' && portable) {
-        open('Restore portable data?', '<p>Validated data from the selected folder will replace the current semesters, attendance, timetables, drafts and subject settings. A recovery copy is retained before replacement.</p><button class="danger-button" data-portable-action="restore">Restore data</button><button class="outline-button" data-portable-action="cancel">Cancel</button>');
-      }
-      if (action === 'recovery') {
-        const records = semesters.listRecovery();
-        open('Recovery copies', records.length ? records.map(record => `<button class="outline-button" data-recovery-action="${record.id}">${escapeHtml(record.reason)} · ${escapeHtml(record.createdAt)}</button>`).join('') : '<p>No recovery copies are available.</p>');
+      if (action === 'restore' && restoration) {
+        if (isBusy()) throw new Error('Please wait for the current save or folder selection to finish.');
+        busy = true;
+        message = 'Reading and validating backup…';
+        render();
+        try {
+          pendingRestore = await restoration.select();
+          message = '';
+          if (pendingRestore) open('Replace existing data?', `<p>This validated backup contains ${pendingRestore.semesters} semester(s). It will replace all current semesters, attendance, timetables, drafts and subject settings. This cannot be undone.</p><button class="danger-button" data-restore-action="confirm">Replace data</button><button class="outline-button" data-restore-action="cancel">Cancel</button>`);
+        } finally { busy = false; render(); }
       }
       if (action === 'switch' && id !== semesters.read().activeId) await change(() => semesters.activate(id));
       if (action === 'options') {
@@ -123,9 +120,9 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   });
 
   dialogContent.addEventListener('click', async event => {
-    const button = event.target.closest('[data-semester-action], [data-portable-action], [data-recovery-action]');
+    const button = event.target.closest('[data-semester-action], [data-restore-action]');
     if (!button || busy) return;
-    const { semesterAction: action, id, portableAction, recoveryAction } = button.dataset;
+    const { semesterAction: action, id, restoreAction } = button.dataset;
     try {
       if (action === 'rename') {
         dialog.close();
@@ -134,22 +131,19 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       if (action === 'confirm-delete') {
         const item = semesters.read().semesters.find(semester => semester.id === id);
         dialog.close();
-        open('Delete semester?', `<p>Delete <strong>${escapeHtml(item.name)}</strong>? Its subjects, timetable, attendance records, subject settings and unfinished drafts will be removed from this device. A recovery copy and previous portable snapshots are retained.</p>
+        open('Delete semester?', `<p>Delete <strong>${escapeHtml(item.name)}</strong>? Its subjects, timetable, attendance records, subject settings and unfinished drafts will be removed from this device. This cannot be undone.</p>
           <button class="danger-button" data-semester-action="delete" data-id="${id}">Delete semester and data</button>
           <button class="outline-button semester-cancel" data-semester-action="cancel">Keep semester</button>`);
       }
       if (action === 'cancel') dialog.close();
       if (action === 'delete') await change(() => semesters.remove(id));
-      if (recoveryAction) {
-        open('Restore recovery copy?', `<p>This will replace the current data. Another recovery copy will be kept first.</p><button class="danger-button" data-portable-action="rollback" data-id="${recoveryAction}">Restore recovery copy</button>`);
-      }
-      if (portableAction === 'cancel') dialog.close();
-      if ((portableAction === 'restore' && portable) || portableAction === 'rollback') {
+      if (restoreAction === 'cancel') { pendingRestore = null; dialog.close(); }
+      if (restoreAction === 'confirm' && pendingRestore) {
         await change(async () => {
-          const result = portableAction === 'restore' ? await portable.restore() : await semesters.restoreRecovery(id);
-          message = portableAction === 'restore' ? 'Portable data restored successfully.' : 'Recovery copy restored successfully.';
-          await onChange(result.activeId, { force: true });
-        });
+          await pendingRestore.restore();
+          pendingRestore = null;
+          message = 'Data restored successfully.';
+        }, { force: true });
       }
     } catch (problem) { report(problem); }
   });
@@ -168,10 +162,10 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   });
   dialog.querySelector('[data-close-dialog]').addEventListener('click', () => { if (!busy) dialog.close(); });
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  dialog.addEventListener('close', () => { pendingRestore = null; });
   render();
-  unsubscribe = portable?.subscribe?.(status => { portableStatus = status; render(); });
   return {
-    destroy() { unsubscribe?.(); },
+    destroy() { pendingRestore = null; },
     refresh: render,
     onNavigate(name) { if (name !== 'settings' && dialog.open && !busy) dialog.close(); },
   };

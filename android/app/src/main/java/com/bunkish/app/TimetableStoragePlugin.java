@@ -115,7 +115,7 @@ public class TimetableStoragePlugin extends Plugin {
 
     @PluginMethod
     public void write(PluginCall call) {
-        call.reject("Legacy timetable files are read-only. Save through the local database and portable snapshots.", "LEGACY_READ_ONLY");
+        call.reject("Legacy timetable files are read-only. Save through the local database.", "LEGACY_READ_ONLY");
     }
 
     @PluginMethod

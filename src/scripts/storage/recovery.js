@@ -1,38 +1,30 @@
 import { createSemesterStorage } from './semester-storage.js';
-import { createPortableStorage } from './portable-folder.js';
-import { readSnapshots } from './portable-snapshots.js';
+import { createRestoreManager, createRestoreSource } from './restore.js';
 
 // This route remains usable when the main database cannot be parsed at startup.
 export function setupStorageRecovery(root, status, { local = globalThis.localStorage,
-  folder = createPortableStorage(), reload = () => root.defaultView.location.reload() } = {}) {
+  source = createRestoreSource(), reload = () => root.defaultView.location.reload() } = {}) {
   const storage = createSemesterStorage({ local, recoveryOnly: true });
+  const restoration = createRestoreManager(storage, source);
   const main = root.createElement('main');
-  const shell = root.querySelector('.app-shell');
   main.append(status);
-  shell.replaceChildren(main);
+  root.querySelector('.app-shell').replaceChildren(main);
   let busy = false;
-  function button(label, action) {
-    const element = root.createElement('button');
-    element.className = 'outline-button';
-    element.textContent = label;
-    element.addEventListener('click', async () => {
-      if (busy) return;
-      if (!root.defaultView.confirm('Replace current data with this backup? The existing database will be preserved first.')) return;
-      busy = true;
-      element.disabled = true;
-      try { await action(); reload(); }
-      catch (error) { status.textContent = `Could not restore data. ${error.message}`; }
-      finally { busy = false; element.disabled = false; }
-    });
-    main.append(element);
-  }
-  button('Restore from portable folder', async () => {
-    const selected = await folder.select();
-    const snapshot = await readSnapshots(selected.files);
-    if (!snapshot.data) throw new Error('No complete backup was found.');
-    await storage.restorePortableFiles(snapshot.files);
+  const button = root.createElement('button');
+  button.className = 'outline-button';
+  button.textContent = 'Restore from folder or ZIP file';
+  button.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    try {
+      const pending = await restoration.select();
+      if (!pending || !root.defaultView.confirm(`Replace all current data with ${pending.semesters} semester(s) from this validated backup? This cannot be undone.`)) return;
+      await pending.restore();
+      try { reload(); }
+      catch { status.textContent = 'Data restored successfully. Restart Bunkish to reload it.'; }
+    } catch (error) { status.textContent = `Could not restore data. ${error.message}`; }
+    finally { busy = false; button.disabled = false; }
   });
-  for (const record of storage.listRecovery()) {
-    button(`Restore ${record.reason} · ${record.createdAt}`, () => storage.restoreRecovery(record.id));
-  }
+  main.append(button);
 }

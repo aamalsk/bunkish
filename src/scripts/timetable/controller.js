@@ -143,7 +143,7 @@ export function setupTimetable(
     const editing = ['subjects', 'schedule', 'review'].includes(state.stage);
     openDialog('Timetable options', `<div class="timetable-menu">
       ${(state.saved || editing) ? '<button data-modal-action="subjects">Edit subjects</button><button data-modal-action="review">Review timetable</button>' : ''}
-      ${storage.native ? '<button data-modal-action="reconnect">Reconnect storage folder</button>' : '<p class="muted">Data is saved on this device. Connect a portable folder in Settings to keep backups.</p>'}
+      ${storage.native ? '<button data-modal-action="reconnect">Reconnect storage folder</button>' : '<p class="muted">Data is saved on this device.</p>'}
       ${editing && state.saved ? '<button data-modal-action="discard">Discard draft and return to saved timetable</button>' : ''}
       </div>`);
   }
@@ -171,7 +171,7 @@ export function setupTimetable(
       state.stage = 'saved';
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
-      state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved on this device. Portable backup status is available in Settings.';
+      state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved on this device.';
       try { storage.clearDraft(); } catch { /* A stale draft is harmless; the saved file is authoritative. */ }
       onChange(state.saved);
     } finally {

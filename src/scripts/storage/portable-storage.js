@@ -68,6 +68,7 @@ export function parsePortableFiles(files) {
   }
   if (!Array.isArray(manifest.semesters) || !manifest.semesters.length) throw new Error('The storage folder contains no semesters.');
   const ids = new Set();
+  const referenced = new Set([MANIFEST_PATH]);
   const semesters = manifest.semesters.map(entry => {
     if (!isObject(entry) || typeof entry.id !== 'string' || !ID_PATTERN.test(entry.id) || ids.has(entry.id)
       || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 80
@@ -83,6 +84,7 @@ export function parsePortableFiles(files) {
         throw new Error('The storage folder contains an invalid file reference.');
       }
       if (files[path] === undefined) throw new Error(`Storage file ${path} is missing.`);
+      referenced.add(path);
       const value = parseJson(files[path], path);
       const name = path.slice(path.lastIndexOf('/') + 1, -5);
       if (names.has(name)) throw new Error('Duplicate storage file.');
@@ -102,8 +104,10 @@ export function parsePortableFiles(files) {
         }
       } else throw new Error(`Unknown storage file ${path}.`);
     }
+    if (!names.has('subject-settings')) throw new Error('The backup is missing subject settings.');
     return { id: entry.id, name: entry.name, legacy: entry.legacy, values, subjectSettings };
   });
+  if (Object.keys(files).some(path => !referenced.has(path))) throw new Error('The backup contains an unreferenced file.');
   if (!ids.has(manifest.activeSemesterId)) throw new Error('The active semester could not be found in the storage folder.');
   return validateDatabase({ schemaVersion: 1, activeId: manifest.activeSemesterId, semesters,
     ...(manifest.datasetId !== undefined ? { datasetId: manifest.datasetId } : {}),

@@ -133,7 +133,7 @@ test('corrupt semester metadata and invalid names never replace existing data', 
 });
 
 
-test('portable restoration replaces all data and keeps a recovery copy', async () => {
+test('backup restoration replaces all data without creating recovery copies', async () => {
   const local = memoryStorage();
   const semesters = createSemesterStorage({ local, platform: 'web' });
   const first = semesters.read().activeId;
@@ -148,7 +148,7 @@ test('portable restoration replaces all data and keeps a recovery copy', async (
   assert.equal(restored.read().semesters.length, 1);
   assert.equal((await restored.stores(first).timetable.read()).data.subjects[0].name, 'Economics');
   assert.notEqual(before, JSON.stringify(restored.read()));
-  assert.ok(restored.listRecovery().some(item => item.reason === 'Before portable restore'));
+  assert.ok([...local.values.keys()].every(key => !key.startsWith('bunkish.recovery.')));
 });
 
 test('statistics remain independent even when two semesters use identical subject and class IDs', async () => {

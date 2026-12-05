@@ -9,7 +9,7 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-function screen(portable = null) {
+function screen(restoration = null, { onChange = async () => {} } = {}) {
   const local = new Map();
   const semesters = createSemesterStorage({ platform: 'web', local: {
     getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value),
@@ -30,7 +30,7 @@ function screen(portable = null) {
     '[data-close-dialog]': close, h2: title })[selector];
   const controller = setupSettings({ querySelector: () => view, defaultView: {
     FormData: class { constructor(form) { this.form = form; } get() { return this.form.name; } },
-  } }, semesters, { portable, onChange: async id => changes.push(id), isBusy: () => busy });
+  } }, semesters, { restoration, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
   return {
     ...controller, semesters, content, dialog, body, error, changes,
     setBusy(value) { busy = value; },
@@ -74,7 +74,7 @@ test('deletion requires a warning and explicit confirmation, and can be cancelle
   await app.modal('confirm-delete', original);
   assert.equal(app.semesters.read().semesters.length, 1);
   assert.match(app.body.innerHTML, /attendance records/);
-  assert.match(app.body.innerHTML, /recovery copy/);
+  assert.doesNotMatch(app.body.innerHTML, /recovery copy/);
   await app.modal('cancel');
   assert.equal(app.semesters.read().activeId, original);
   assert.equal(app.dialog.open, false);
@@ -102,30 +102,76 @@ test('switching waits for an in-progress save and invalid names remain editable'
 });
 
 
-test('portable restore and cancel buttons reach their handlers without semester attributes', async () => {
+test('restore selects and validates before confirmation, and cancellation keeps existing data', async () => {
   let restores = 0;
-  const portable = {
-    status: () => ({}),
-    async restore() { restores++; return { activeId: 'restored-semester' }; },
-  };
-  const app = screen(portable);
-  await app.click('portable-restore');
+  let selections = 0;
+  const app = screen({ async select() {
+    selections++;
+    return { semesters: 2, async restore() { restores++; } };
+  } });
+  assert.match(app.content.innerHTML, /Restore from folder or ZIP file/);
+  assert.doesNotMatch(app.content.innerHTML, /Portable data folder|Recovery copies/);
+  await app.click('restore');
   assert.equal(app.dialog.open, true);
-  assert.match(app.body.innerHTML, /data-portable-action="restore"/);
-  await app.body.events.click({ target: { closest: () => ({ dataset: { portableAction: 'cancel' } }) } });
+  assert.match(app.body.innerHTML, /data-restore-action="confirm"/);
+  await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'cancel' } }) } });
   assert.equal(app.dialog.open, false);
   assert.equal(restores, 0);
-  await app.click('portable-restore');
-  await app.body.events.click({ target: { closest: () => ({ dataset: { portableAction: 'restore' } }) } });
+  await app.click('restore');
+  await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
   assert.equal(restores, 1);
-  assert.ok(app.changes.includes('restored-semester'));
+  assert.equal(selections, 2);
+  assert.equal(app.changes.length, 1);
   assert.equal(app.dialog.open, false);
 });
 
-test('portable restore failures stay visible and keep the dialog open', async () => {
-  const app = screen({ status: () => ({}), async restore() { throw new Error('Snapshot is damaged'); } });
-  await app.click('portable-restore');
-  await app.body.events.click({ target: { closest: () => ({ dataset: { portableAction: 'restore' } }) } });
+test('restore commit failures stay visible and keep the dialog open', async () => {
+  const app = screen({ async select() { return { semesters: 1, async restore() { throw new Error('Storage is full'); } }; } });
+  await app.click('restore');
+  await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
   assert.equal(app.dialog.open, true);
-  assert.match(app.error.textContent, /Snapshot is damaged/);
+  assert.match(app.error.textContent, /Storage is full/);
+});
+
+
+test('invalid selection and picker cancellation never show a replacement confirmation', async () => {
+  const app = screen({ async select() { throw new Error('Backup is corrupted. Existing data was not changed.'); } });
+  await app.click('restore');
+  assert.equal(app.dialog.open, false);
+  assert.match(app.content.innerHTML, /Backup is corrupted/);
+  assert.equal(app.changes.length, 0);
+  const cancelled = screen({ async select() { return null; } });
+  await cancelled.click('restore');
+  assert.equal(cancelled.dialog.open, false);
+  assert.equal(cancelled.changes.length, 0);
+});
+
+test('busy views block backup selection and confirmation', async () => {
+  let selections = 0;
+  let restores = 0;
+  const app = screen({ async select() { selections++; return { semesters: 1, restore() { restores++; } }; } });
+  app.setBusy(true);
+  await app.click('restore');
+  assert.equal(selections, 0);
+  app.setBusy(false);
+  await app.click('restore');
+  app.setBusy(true);
+  await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
+  assert.equal(restores, 0);
+  assert.equal(app.dialog.open, true);
+});
+
+
+test('a view reload error after commit reports successful restoration with restart instructions', async t => {
+  t.mock.method(console, 'error', () => {});
+  let committed = false;
+  const app = screen({ async select() { return { semesters: 1, restore() { committed = true; } }; } }, {
+    async onChange(id, options) { assert.equal(options.force, true); throw new Error('View failed to mount'); },
+  });
+  await app.click('restore');
+  await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
+  assert.equal(committed, true);
+  assert.equal(app.dialog.open, false);
+  assert.match(app.content.innerHTML, /Data restored successfully. Restart Bunkish/);
+  assert.equal(app.error.hidden, true);
 });

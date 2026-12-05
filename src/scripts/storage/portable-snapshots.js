@@ -1,56 +1,44 @@
-import { newId } from '../timetable/model.js';
 import { parsePortableFiles } from './portable-storage.js';
 
 const FORMAT = 'bunkish-snapshot-v2';
-const COMMIT = /^generations\/(\d{16}-[a-f0-9-]{36})\/commit\.json$/;
+const GENERATION = /^generations\/(\d{16}-[a-f0-9-]{36})\/(snapshot|commit)\.json$/;
 
 export async function digest(text) {
-  if (!globalThis.crypto?.subtle) throw new Error('Secure SHA-256 is unavailable in this browser. Backups are paused.');
-  const bytes = new TextEncoder().encode(text);
-  const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  if (!globalThis.crypto?.subtle) throw new Error('Secure SHA-256 is unavailable. Backup integrity cannot be verified.');
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-// Each generation is immutable. Only the final, verified commit makes it visible.
-export async function createSnapshot(files, previousGeneration = '') {
-  parsePortableFiles(files);
-  const sequence = Math.max(Date.now(), Number(previousGeneration.slice(0, 16) || 0) + 1);
-  const generation = `${String(sequence).padStart(16, '0')}-${newId()}`;
-  const snapshot = JSON.stringify({ format: FORMAT, generation, files });
-  const commit = JSON.stringify({ format: FORMAT, generation, sha256: await digest(snapshot) });
-  return { generation, files: {
-    [`generations/${generation}/snapshot.json`]: snapshot,
-    [`generations/${generation}/commit.json`]: commit,
-  } };
-}
-
+// Read old portable backups without retaining their automatic write/sync machinery.
+// A damaged generation rejects the entire import, even if an older copy is readable.
 export async function readSnapshots(files) {
-  if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('The storage folder could not be read.');
-  const candidates = Object.keys(files).filter(path => COMMIT.test(path)).sort().reverse();
-  if (candidates.length && !globalThis.crypto?.subtle) throw new Error('Secure SHA-256 is unavailable in this browser. Backups are paused.');
-  const valid = [];
-  const damaged = [];
-  for (const path of candidates) {
+  if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('The backup could not be read.');
+  const generations = new Set();
+  for (const path of Object.keys(files).filter(path => path.startsWith('generations/'))) {
+    const match = path.match(GENERATION);
+    if (!match) throw new Error('The backup contains an invalid snapshot path.');
+    generations.add(match[1]);
+  }
+  let latest = null;
+  for (const generation of [...generations].sort()) {
     try {
-      const generation = path.match(COMMIT)[1];
-      const commit = JSON.parse(files[path]);
+      const commit = JSON.parse(files[`generations/${generation}/commit.json`]);
       const raw = files[`generations/${generation}/snapshot.json`];
       if (commit.format !== FORMAT || commit.generation !== generation || typeof raw !== 'string'
-        || commit.sha256 !== await digest(raw)) throw new Error('Snapshot verification failed.');
+        || commit.sha256 !== await digest(raw)) throw new Error('Snapshot checksum does not match.');
       const snapshot = JSON.parse(raw);
-      if (snapshot.format !== FORMAT || snapshot.generation !== generation) throw new Error('Invalid snapshot.');
-      const data = parsePortableFiles(snapshot.files);
-      valid.push({ generation, files: snapshot.files, data });
-    } catch { damaged.push(path); }
+      if (snapshot.format !== FORMAT || snapshot.generation !== generation) throw new Error('Invalid snapshot metadata.');
+      latest = { files: snapshot.files, data: parsePortableFiles(snapshot.files) };
+    } catch (error) { throw new Error(`The backup contains a damaged or incomplete snapshot. ${error.message}`); }
   }
-  if (valid.length) return { ...valid[0], generations: valid, damaged };
+  // Validate a legacy manifest too, when it coexists with newer snapshots.
   if (files['manifest.json'] !== undefined) {
-    const data = parsePortableFiles(files);
-    return { generation: null, files: Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('generations/'))), data, generations: [], damaged };
+    const legacy = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('generations/')));
+    const data = parsePortableFiles(legacy);
+    latest ??= { files: legacy, data };
+  } else if (Object.keys(files).some(path => !path.startsWith('generations/'))) {
+    throw new Error('The selected backup contains an invalid structure.');
   }
-  // Legacy manifests remain a recovery source during the first generation upgrade.
-  // Never hide a broken committed generation by treating the folder as empty.
-  if (candidates.length) throw new Error('No valid committed snapshot was found. Existing files were preserved.');
-  if (Object.keys(files).some(path => !path.startsWith('generations/'))) throw new Error('The selected folder is not a Bunkish storage folder.');
-  return { generation: null, files: null, data: null, generations: [], damaged };
+  if (!latest) throw new Error('No complete Bunkish backup was found.');
+  return latest;
 }
