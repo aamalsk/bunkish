@@ -105,50 +105,79 @@ public class PortableStoragePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void writeDirectory(PluginCall call) {
+    public void capabilities(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("snapshots", 2);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public synchronized void writeDirectory(PluginCall call) {
         try {
             JSObject files = call.getObject("files");
-            if (files == null) throw new IllegalArgumentException("No storage files were supplied.");
-            Uri folder = authorizedFolder();
-            if (folder == null) throw new SecurityException("Select a storage folder first.");
+            if (files == null || files.length() != 2) throw new IllegalArgumentException("A complete snapshot is required.");
+            String snapshotPath = null;
+            String commitPath = null;
             Iterator<String> paths = files.keys();
             while (paths.hasNext()) {
                 String path = paths.next();
-                if (!path.matches("[A-Za-z0-9_./-]+\\.json") || path.contains("..")) {
-                    throw new IllegalArgumentException("Invalid storage file path.");
+                if (!path.matches("generations/[0-9]{16}-[a-f0-9-]{36}/(snapshot|commit)\\.json")) {
+                    throw new IllegalArgumentException("Invalid snapshot path.");
                 }
-                String content = files.getString(path);
-                if (content == null) throw new IllegalArgumentException("Invalid storage file content.");
-                writeFile(folder, path, content);
+                if (path.endsWith("/snapshot.json")) snapshotPath = path;
+                if (path.endsWith("/commit.json")) commitPath = path;
             }
+            if (snapshotPath == null || commitPath == null
+                || !snapshotPath.replace("snapshot.json", "commit.json").equals(commitPath)) {
+                throw new IllegalArgumentException("Invalid snapshot files.");
+            }
+            String content = files.getString(snapshotPath);
+            String commitContent = files.getString(commitPath);
+            if (content.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES
+                || commitContent.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw new IOException("The snapshot is too large.");
+            String generation = snapshotPath.split("/")[1];
+            JSONObject snapshot = new JSONObject(content);
+            JSONObject commit = new JSONObject(commitContent);
+            if (!"bunkish-snapshot-v2".equals(snapshot.optString("format"))
+                || !"bunkish-snapshot-v2".equals(commit.optString("format"))
+                || !generation.equals(snapshot.optString("generation")) || !generation.equals(commit.optString("generation"))
+                || !SnapshotWriter.sha256(content).equals(commit.optString("sha256"))) throw new IOException("Invalid snapshot digest or metadata.");
+            Uri root = authorizedFolder();
+            if (root == null) throw new SecurityException("Folder access was revoked. Reconnect the portable folder in Settings.");
+            Uri generations = findChild(root, "generations");
+            if (generations == null) generations = create(root, "generations", DocumentsContract.Document.MIME_TYPE_DIR);
+            final Uri generationRoot = generations;
+            SnapshotWriter.publish(new SnapshotWriter.Target() {
+                private Uri target;
+                public boolean exists(String id) throws IOException { return findChild(generationRoot, id) != null; }
+                public void createGeneration(String id) throws IOException { target = create(generationRoot, id, DocumentsContract.Document.MIME_TYPE_DIR); }
+                public void writeNew(String name, String value) throws IOException { PortableStoragePlugin.this.writeNew(target, name, value); }
+                public String read(String name) throws IOException {
+                    Uri file = findChild(target, name);
+                    if (file == null) throw new IOException("Snapshot file is missing.");
+                    return readText(file);
+                }
+            }, generation, content, commitContent);
             call.resolve();
         } catch (Exception error) {
             reject(call, error);
         }
     }
 
-    private void writeFile(Uri root, String path, String content) throws IOException {
-        String[] parts = path.split("/");
-        Uri parent = root;
-        for (int index = 0; index < parts.length - 1; index++) {
-            Uri child = findChild(parent, parts[index]);
-            if (child == null) {
-                child = DocumentsContract.createDocument(getContext().getContentResolver(), parent, DocumentsContract.Document.MIME_TYPE_DIR, parts[index]);
-                if (child == null) throw new IOException("Could not create directory " + parts[index] + ".");
-            }
-            parent = child;
-        }
-        Uri target = findChild(parent, parts[parts.length - 1]);
-        if (target == null) {
-            target = DocumentsContract.createDocument(getContext().getContentResolver(), parent, "application/json", parts[parts.length - 1]);
-            if (target == null) throw new IOException("Could not create " + path + ".");
-        }
+    private Uri create(Uri parent, String name, String mime) throws IOException {
+        Uri result = DocumentsContract.createDocument(getContext().getContentResolver(), parent, mime, name);
+        if (result == null) throw new IOException("Could not create " + name + ".");
+        return result;
+    }
+
+    private void writeNew(Uri parent, String name, String content) throws IOException {
+        if (findChild(parent, name) != null) throw new IOException("Snapshot files are immutable.");
+        Uri target = create(parent, name, "application/json");
         try (OutputStream output = getContext().getContentResolver().openOutputStream(target, "wt")) {
-            if (output == null) throw new IOException("Could not write " + path + ".");
+            if (output == null) throw new IOException("Could not write " + name + ".");
             output.write(content.getBytes(StandardCharsets.UTF_8));
             output.flush();
         }
-        if (!content.equals(readText(target))) throw new IOException("Could not verify " + path + ".");
     }
 
     private void readChildren(Uri parent, String prefix, JSObject files) throws Exception {
@@ -161,8 +190,18 @@ public class PortableStoragePlugin extends Plugin {
                 String name = cursor.getString(1);
                 String mime = cursor.getString(2);
                 String path = prefix.isEmpty() ? name : prefix + "/" + name;
-                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) readChildren(DocumentsContract.buildDocumentUriUsingTree(parent, cursor.getString(0)), path, files);
-                else if (name.endsWith(".json")) files.put(path, readText(DocumentsContract.buildDocumentUriUsingTree(parent, cursor.getString(0))));
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    if (!prefix.isEmpty() || name.equals("generations") || name.equals("semesters")) {
+                        readChildren(DocumentsContract.buildDocumentUriUsingTree(parent, cursor.getString(0)), path, files);
+                    }
+                } else if (name.endsWith(".json")) {
+                    try {
+                        files.put(path, readText(DocumentsContract.buildDocumentUriUsingTree(parent, cursor.getString(0))));
+                    } catch (IOException damagedFile) {
+                        // Keep the path visible so a damaged commit cannot masquerade as an empty folder.
+                        files.put(path, JSONObject.NULL);
+                    }
+                }
             }
         }
     }
@@ -179,7 +218,7 @@ public class PortableStoragePlugin extends Plugin {
                 return folder;
             }
         }
-        return null;
+        throw new SecurityException("Folder access was revoked. Reconnect the portable folder in Settings.");
     }
 
     private boolean isDirectory(Uri document) throws IOException {

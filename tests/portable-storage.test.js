@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { newTimetable, defaultClasses } from '../src/scripts/timetable/model.js';
+import { newAttendance } from '../src/scripts/attendance/model.js';
 import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const id2 = 'abcdefab-1234-1234-1234-123456789abc';
 
 function snapshot() {
+  const timetable = newTimetable();
+  timetable.subjects = [{ id: 'subject-1', name: 'Economics', icon: 'chart' }];
+  timetable.days.Monday = defaultClasses(timetable.subjects);
   return {
     schemaVersion: 1,
     activeId: id,
@@ -15,9 +20,9 @@ function snapshot() {
       legacy: false,
       subjectSettings: { [id]: { color: 'blue' } },
       values: {
-        'bunkish.timetable.saved.v1': JSON.stringify({ schemaVersion: 1, subjects: [], days: {} }),
-        'bunkish.timetable.draft.v1': JSON.stringify({ data: { schemaVersion: 1, subjects: [], days: {} } }),
-        'bunkish.attendance.v1': JSON.stringify({ schemaVersion: 1, startedOn: '2026-01-01', records: {}, history: {}, historyPending: {} }),
+        'bunkish.timetable.saved.v1': JSON.stringify(timetable),
+        'bunkish.timetable.draft.v1': JSON.stringify({ data: timetable }),
+        'bunkish.attendance.v1': JSON.stringify(newAttendance('2026-01-01')),
         'custom.value': 'preserved',
       },
     }],

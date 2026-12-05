@@ -6,6 +6,7 @@ import { setupAttendance } from './attendance/controller.js';
 import { setupSettings } from './settings/controller.js';
 import { createSemesterStorage } from './storage/semester-storage.js';
 import { createPortableManager } from './storage/portable-manager.js';
+import { setupStorageRecovery } from './storage/recovery.js';
 
 async function startApp() {
   const status = document.querySelector('.loading-status');
@@ -85,11 +86,16 @@ async function startApp() {
       if (name === 'settings') settings.refresh();
     });
     await ready;
+    // Resume without prompting. Permission failures remain visible in Settings.
+    void portable.refresh().catch(() => {});
+    window.addEventListener('focus', () => { void portable.refresh().catch(() => {}); });
     status.remove();
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;
     status.setAttribute('role', 'alert');
     console.error(error);
+    try { setupStorageRecovery(document, status); }
+    catch (recoveryError) { status.textContent += ` Recovery is unavailable: ${recoveryError.message}`; }
   }
 }
 

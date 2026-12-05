@@ -9,7 +9,7 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-function screen() {
+function screen(portable = null) {
   const local = new Map();
   const semesters = createSemesterStorage({ platform: 'web', local: {
     getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value),
@@ -30,7 +30,7 @@ function screen() {
     '[data-close-dialog]': close, h2: title })[selector];
   const controller = setupSettings({ querySelector: () => view, defaultView: {
     FormData: class { constructor(form) { this.form = form; } get() { return this.form.name; } },
-  } }, semesters, { onChange: async id => changes.push(id), isBusy: () => busy });
+  } }, semesters, { portable, onChange: async id => changes.push(id), isBusy: () => busy });
   return {
     ...controller, semesters, content, dialog, body, error, changes,
     setBusy(value) { busy = value; },
@@ -74,7 +74,7 @@ test('deletion requires a warning and explicit confirmation, and can be cancelle
   await app.modal('confirm-delete', original);
   assert.equal(app.semesters.read().semesters.length, 1);
   assert.match(app.body.innerHTML, /attendance records/);
-  assert.match(app.body.innerHTML, /cannot be undone/);
+  assert.match(app.body.innerHTML, /recovery copy/);
   await app.modal('cancel');
   assert.equal(app.semesters.read().activeId, original);
   assert.equal(app.dialog.open, false);
@@ -99,4 +99,33 @@ test('switching waits for an in-progress save and invalid names remain editable'
   assert.equal(app.dialog.open, true);
   assert.equal(app.error.hidden, false);
   assert.equal(app.semesters.read().semesters.length, 2);
+});
+
+
+test('portable restore and cancel buttons reach their handlers without semester attributes', async () => {
+  let restores = 0;
+  const portable = {
+    status: () => ({}),
+    async restore() { restores++; return { activeId: 'restored-semester' }; },
+  };
+  const app = screen(portable);
+  await app.click('portable-restore');
+  assert.equal(app.dialog.open, true);
+  assert.match(app.body.innerHTML, /data-portable-action="restore"/);
+  await app.body.events.click({ target: { closest: () => ({ dataset: { portableAction: 'cancel' } }) } });
+  assert.equal(app.dialog.open, false);
+  assert.equal(restores, 0);
+  await app.click('portable-restore');
+  await app.body.events.click({ target: { closest: () => ({ dataset: { portableAction: 'restore' } }) } });
+  assert.equal(restores, 1);
+  assert.ok(app.changes.includes('restored-semester'));
+  assert.equal(app.dialog.open, false);
+});
+
+test('portable restore failures stay visible and keep the dialog open', async () => {
+  const app = screen({ status: () => ({}), async restore() { throw new Error('Snapshot is damaged'); } });
+  await app.click('portable-restore');
+  await app.body.events.click({ target: { closest: () => ({ dataset: { portableAction: 'restore' } }) } });
+  assert.equal(app.dialog.open, true);
+  assert.match(app.error.textContent, /Snapshot is damaged/);
 });

@@ -67,7 +67,7 @@ function persistentStorage() {
   const plugin = {
     read: async () => {
       if (flags.corruptRead) throw new Error('The saved file is damaged.');
-      return { connected: flags.granted, json: flags.granted ? file : null };
+      return { connected: flags.granted, needsAccess: !flags.granted, json: flags.granted ? file : null };
     },
     requestDirectory: async () => {
       flags.pickerRequests++;
@@ -81,13 +81,13 @@ function persistentStorage() {
     },
   };
   const local = {
-    getItem: key => cache.get(key) ?? null,
-    setItem: (key, value) => cache.set(key, value),
+    getItem: key => { if (flags.corruptRead && key === 'bunkish.timetable.local.v2') throw new Error('The saved file is damaged.'); return cache.get(key) ?? null; },
+    setItem: (key, value) => { if (flags.revoked && key === 'bunkish.timetable.local.v2') throw new Error('Storage full. Try again.'); cache.set(key, value); },
     removeItem: key => cache.delete(key),
   };
   return {
     storage: createTimetableStorage({ platform: 'android', plugin, local }),
-    flags, getFile: () => file, setFile: data => { file = JSON.stringify(data); },
+    flags, getFile: () => { const data = JSON.parse(cache.get('bunkish.timetable.local.v2') || 'null')?.data; return data ? JSON.stringify(data) : null; }, setFile: data => { file = JSON.stringify(data); },
   };
 }
 
@@ -129,7 +129,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   await app.click('next-day');
   assert.ok(app.content.innerHTML.includes('Check your timetable and save.'));
   await app.click('save');
-  assert.ok(app.content.innerHTML.includes('Saved timetable to your selected folder.'));
+  assert.ok(app.content.innerHTML.includes('Saved on this device.'));
   assert.ok(getFile().includes('Business Skills'));
   assert.equal(storage.readDraft(), null);
 
@@ -143,7 +143,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   assert.equal(restarted.header.hidden, false);
 });
 
-test('controller preserves data and offers retry after picker denial or a failed native save', async () => {
+test('controller preserves data and offers retry after picker denial or a failed local save', async () => {
   const { storage, flags, getFile } = persistentStorage();
   flags.granted = false;
   flags.denied = true;
@@ -169,7 +169,7 @@ test('controller preserves data and offers retry after picker denial or a failed
   flags.revoked = true;
   await app.click('save');
   assert.equal(getFile(), null);
-  assert.ok(app.content.innerHTML.includes('Access revoked.'));
+  assert.ok(app.content.innerHTML.includes('Storage full.'));
   assert.ok(app.content.innerHTML.includes('Save Timetable'));
   assert.ok(storage.readDraft());
   flags.revoked = false;

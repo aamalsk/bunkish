@@ -1,3 +1,4 @@
+import { validateDatabase, ID_PATTERN } from './validation.js';
 const FORMAT = 'bunkish-portable-folder';
 const SCHEMA_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
@@ -26,6 +27,7 @@ export function createPortableFiles(data) {
   if (!isObject(data) || data.schemaVersion !== 1 || !Array.isArray(data.semesters) || !data.semesters.length) {
     throw new Error('The current semester data is invalid.');
   }
+  validateDatabase(data);
   const files = {};
   const semesters = data.semesters.map(semester => {
     const values = semester.values ?? {};
@@ -48,6 +50,8 @@ export function createPortableFiles(data) {
     format: FORMAT,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
+    ...(data.datasetId ? { datasetId: data.datasetId } : {}),
+    ...(data.revision ? { revision: data.revision } : {}),
     activeSemesterId: data.activeId,
     semesters,
   };
@@ -65,7 +69,7 @@ export function parsePortableFiles(files) {
   if (!Array.isArray(manifest.semesters) || !manifest.semesters.length) throw new Error('The storage folder contains no semesters.');
   const ids = new Set();
   const semesters = manifest.semesters.map(entry => {
-    if (!isObject(entry) || typeof entry.id !== 'string' || ids.has(entry.id)
+    if (!isObject(entry) || typeof entry.id !== 'string' || !ID_PATTERN.test(entry.id) || ids.has(entry.id)
       || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 80
       || typeof entry.legacy !== 'boolean' || !Array.isArray(entry.files)) {
       throw new Error('The storage folder contains invalid semester metadata.');
@@ -73,23 +77,27 @@ export function parsePortableFiles(files) {
     ids.add(entry.id);
     const values = {};
     let subjectSettings = {};
+    const names = new Set();
     for (const path of entry.files) {
-      if (typeof path !== 'string' || !path.startsWith(`semesters/${entry.id}/`) || !path.endsWith('.json')) {
+      if (typeof path !== 'string' || !new RegExp(`^semesters/${entry.id}/(timetable|attendance|draft|subject-settings|extra-data)\\.json$`).test(path)) {
         throw new Error('The storage folder contains an invalid file reference.');
       }
       if (files[path] === undefined) throw new Error(`Storage file ${path} is missing.`);
       const value = parseJson(files[path], path);
       const name = path.slice(path.lastIndexOf('/') + 1, -5);
+      if (names.has(name)) throw new Error('Duplicate storage file.');
+      names.add(name);
       if (name === 'timetable') values[PORTABLE_KEY] = JSON.stringify(value);
       else if (name === 'attendance') values[ATTENDANCE_KEY] = JSON.stringify(value);
       else if (name === 'draft') values[DRAFT_KEY] = JSON.stringify(value);
       else if (name === 'subject-settings') {
         if (!isObject(value)) throw new Error('Subject settings are invalid.');
         subjectSettings = value;
-      }       else if (name === 'extra-data') {
+      } else if (name === 'extra-data') {
         if (!isObject(value)) throw new Error('Extra semester data is invalid.');
         for (const [key, item] of Object.entries(value)) {
-          if (key === SAVED_KEY || key === PORTABLE_KEY) throw new Error('Extra semester data conflicts with a reserved key.');
+          if ([SAVED_KEY, PORTABLE_KEY, ATTENDANCE_KEY, DRAFT_KEY, '__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('Extra semester data conflicts with a reserved key.');
+          if (typeof item !== 'string') throw new Error('Extra semester values must be strings.');
           values[key] = item;
         }
       } else throw new Error(`Unknown storage file ${path}.`);
@@ -97,7 +105,9 @@ export function parsePortableFiles(files) {
     return { id: entry.id, name: entry.name, legacy: entry.legacy, values, subjectSettings };
   });
   if (!ids.has(manifest.activeSemesterId)) throw new Error('The active semester could not be found in the storage folder.');
-  return { schemaVersion: 1, activeId: manifest.activeSemesterId, semesters };
+  return validateDatabase({ schemaVersion: 1, activeId: manifest.activeSemesterId, semesters,
+    ...(manifest.datasetId !== undefined ? { datasetId: manifest.datasetId } : {}),
+    ...(manifest.revision !== undefined ? { revision: manifest.revision } : {}) });
 }
 
 export const PORTABLE_STORAGE = { format: FORMAT, schemaVersion: SCHEMA_VERSION, manifestPath: MANIFEST_PATH };

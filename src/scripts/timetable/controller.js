@@ -143,7 +143,7 @@ export function setupTimetable(
     const editing = ['subjects', 'schedule', 'review'].includes(state.stage);
     openDialog('Timetable options', `<div class="timetable-menu">
       ${(state.saved || editing) ? '<button data-modal-action="subjects">Edit subjects</button><button data-modal-action="review">Review timetable</button>' : ''}
-      ${storage.native ? '<button data-modal-action="reconnect">Reconnect storage folder</button>' : '<p class="muted">Browser preview: data is saved in this browser. Android saves to your selected folder.</p>'}
+      ${storage.native ? '<button data-modal-action="reconnect">Reconnect storage folder</button>' : '<p class="muted">Data is saved on this device. Connect a portable folder in Settings to keep backups.</p>'}
       ${editing && state.saved ? '<button data-modal-action="discard">Discard draft and return to saved timetable</button>' : ''}
       </div>`);
   }
@@ -171,7 +171,7 @@ export function setupTimetable(
       state.stage = 'saved';
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
-      state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved in this browser. Android saves to your selected folder.';
+      state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved on this device. Portable backup status is available in Settings.';
       try { storage.clearDraft(); } catch { /* A stale draft is harmless; the saved file is authoritative. */ }
       onChange(state.saved);
     } finally {
@@ -340,7 +340,7 @@ export function setupTimetable(
     } catch {
       state.message += `${state.message ? ' ' : ''}An unreadable draft was left untouched.`;
     }
-    if (result.recovered) state.message += ' The last valid backup was recovered. Review and save to restore timetable.json.';
+    if (result.recovered) state.message += ' A valid legacy recovery copy was imported.';
     if (result.needsAccess) state.message += ' Reconnect your storage folder to load the saved timetable. Existing files are unchanged.';
     state.busy = false;
     onChange(state.saved);

@@ -23,7 +23,7 @@ function sample() {
   return data;
 }
 
-test('Android saves and reads through the native plugin across app instances', async () => {
+test('Android imports once and saves locally across app instances', async () => {
   let file = null;
   const local = memoryStorage();
   const plugin = {
@@ -34,7 +34,8 @@ test('Android saves and reads through the native plugin across app instances', a
   const first = createTimetableStorage({ platform: 'android', plugin, local });
   const data = sample();
   await first.save(data);
-  assert.equal(local.values.size, 0, 'Android saved data must not silently fall back to browser storage');
+  assert.ok(local.getItem('bunkish.timetable.local.v2'));
+  assert.equal(file, null, 'Legacy native files are never written');
   const restarted = createTimetableStorage({ platform: 'android', plugin, local });
   assert.deepEqual((await restarted.read()).data, data);
 });
@@ -50,8 +51,8 @@ test('denied or revoked Android access does not overwrite existing data or fall 
   const storage = createTimetableStorage({ platform: 'android', plugin, local });
   assert.equal((await storage.read()).connected, false);
   await assert.rejects(storage.connect(), { code: 'ACCESS_DENIED' });
-  await assert.rejects(storage.save(sample()), { code: 'ACCESS_REVOKED' });
-  assert.equal(writes, 1);
+  await assert.rejects(storage.save(sample()), /Reconnect/);
+  assert.equal(writes, 0);
   assert.equal(local.values.size, 0);
 });
 

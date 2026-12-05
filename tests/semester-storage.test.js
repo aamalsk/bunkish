@@ -6,7 +6,7 @@ import { computeSubjectStats, markClassAttendance, newAttendance } from '../src/
 
 function memoryStorage() {
   const values = new Map();
-  return { values, getItem: key => values.get(key) ?? null,
+  return { values, get length() { return values.size; }, key: index => [...values.keys()][index] ?? null, getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
 }
 function timetable(name = 'Economics') {
@@ -35,7 +35,7 @@ test('migration preserves timetable, attendance (including cancelled), and unfin
   assert.deepEqual((await stores.timetable.read()).data, saved);
   assert.deepEqual((await stores.attendance.read()).data, records);
   assert.deepEqual(stores.timetable.readDraft(), draft);
-  assert.equal(local.getItem('bunkish.attendance.v1'), null);
+  assert.equal(local.getItem('bunkish.attendance.v1'), JSON.stringify(records), 'Legacy source is retained for recovery');
   const restarted = createSemesterStorage({ local, platform: 'web' });
   assert.equal(restarted.read().activeId, id);
   assert.equal(restarted.read().semesters.length, 1);
@@ -102,35 +102,21 @@ test('deletion removes only the selected semester, chooses a valid active semest
   assert.equal((await restarted.stores(restarted.read().activeId).attendance.read()).data, null);
 });
 
-test('Android adapters pass immutable semester IDs, retain legacy file access, and preserve metadata on failed deletion', async () => {
+test('Android imports native data once and never writes or deletes legacy files', async () => {
   const local = memoryStorage();
-  const files = new Map();
-  let failDelete = false;
+  const files = new Map([[null, JSON.stringify(timetable())]]);
   const plugin = {
     async capabilities() { return { semesters: true }; },
     async read({ semesterId }) { return { connected: true, json: files.get(semesterId) ?? null }; },
-    async requestDirectory(args) { return this.read(args); },
-    async write({ semesterId, json }) { files.set(semesterId, json); },
-    async remove({ semesterId }) {
-      if (failDelete) throw new Error('Reconnect storage folder');
-      files.delete(semesterId);
-    },
+    async write() { assert.fail('Legacy source must be read-only'); },
+    async remove() { assert.fail('Legacy source must be retained'); },
   };
-  files.set(null, JSON.stringify(timetable()));
   const semesters = createSemesterStorage({ local, platform: 'android', plugin });
   const first = semesters.read().activeId;
-  const second = semesters.create('Another semester');
   assert.equal((await semesters.stores(first).timetable.read()).data.subjects[0].name, 'Economics');
-  assert.equal((await semesters.stores(second).timetable.connect()).data, null);
+  const second = semesters.create('Another semester');
   await semesters.stores(second).timetable.save(timetable('Physics'));
-  semesters.rename(second, 'Renamed');
-  assert.equal(files.size, 2);
-  assert.equal(JSON.parse(files.get(second)).subjects[0].name, 'Physics');
-  const before = JSON.stringify(semesters.read());
-  failDelete = true;
-  await assert.rejects(semesters.remove(second), /Reconnect/);
-  assert.equal(JSON.stringify(semesters.read()), before);
-  failDelete = false;
+  assert.equal((await semesters.stores(second).timetable.read()).data.subjects[0].name, 'Physics');
   await semesters.remove(second);
   assert.equal(files.size, 1);
   assert.ok(files.has(null));
@@ -162,7 +148,7 @@ test('portable restoration replaces all data and keeps a recovery copy', async (
   assert.equal(restored.read().semesters.length, 1);
   assert.equal((await restored.stores(first).timetable.read()).data.subjects[0].name, 'Economics');
   assert.notEqual(before, JSON.stringify(restored.read()));
-  assert.ok(local.getItem('bunkish.recovery.v1'));
+  assert.ok(restored.listRecovery().some(item => item.reason === 'Before portable restore'));
 });
 
 test('statistics remain independent even when two semesters use identical subject and class IDs', async () => {
@@ -186,7 +172,7 @@ test('statistics remain independent even when two semesters use identical subjec
 });
 
 
-test('an older Android bridge cannot silently overwrite the legacy timetable for a new semester', async () => {
+test('new semesters work locally even with an old bridge and cannot overwrite its legacy timetable', async () => {
   let writes = 0;
   const plugin = {
     async read() { return { connected: true, json: JSON.stringify(timetable()) }; },
@@ -195,9 +181,8 @@ test('an older Android bridge cannot silently overwrite the legacy timetable for
   const semesters = createSemesterStorage({ local: memoryStorage(), platform: 'android', plugin });
   const second = semesters.create('New semester');
   const storage = semesters.stores(second).timetable;
-  await assert.rejects(storage.read(), /Rebuild and install/);
-  await assert.rejects(storage.connect(), /Rebuild and install/);
-  await assert.rejects(storage.save(timetable('Physics')), /Rebuild and install/);
-  await assert.rejects(storage.clear(), /Rebuild and install/);
+  await storage.save(timetable('Physics'));
+  assert.equal((await storage.read()).data.subjects[0].name, 'Physics');
+  await storage.clear();
   assert.equal(writes, 0);
 });

@@ -9,10 +9,11 @@ import {
 test('setup, subject editing, scheduling, copying, saving, restarting, and later editing preserve data', async () => {
   let nativeFile = null;
   let permission = false;
+  let full = false;
   const draftCache = new Map();
   const local = {
     getItem: key => draftCache.get(key) ?? null,
-    setItem: (key, value) => draftCache.set(key, value),
+    setItem: (key, value) => { if (full && key === 'bunkish.timetable.local.v2') throw new Error('Storage full'); draftCache.set(key, value); },
     removeItem: key => draftCache.delete(key),
   };
   const plugin = {
@@ -60,11 +61,14 @@ test('setup, subject editing, scheduling, copying, saving, restarting, and later
   edit.subjects[0].name = 'Advanced Data Structures';
   edit.savedAt = '2026-11-30T13:00:00.000Z';
   permission = false;
-  await assert.rejects(restarted.save(edit), { code: 'ACCESS_REVOKED' });
-  assert.deepEqual(JSON.parse(nativeFile), data, 'A failed save must leave the saved file unchanged');
+  full = true;
+  await assert.rejects(restarted.save(edit), /Storage full/);
+  assert.deepEqual((await restarted.read()).data, data, 'A failed save leaves authoritative data unchanged');
+  assert.equal(nativeFile, null, 'Legacy files remain untouched');
   restarted.writeDraft({ data: edit, stage: 'review', day: 'Monday', baseSavedAt: restored.savedAt });
   const afterDeniedRestart = createTimetableStorage({ platform: 'android', local, plugin });
   assert.deepEqual(afterDeniedRestart.readDraft().data, edit);
+  full = false;
   await afterDeniedRestart.connect();
   await afterDeniedRestart.save(edit);
   afterDeniedRestart.clearDraft();

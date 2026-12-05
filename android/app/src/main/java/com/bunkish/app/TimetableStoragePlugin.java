@@ -18,7 +18,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -106,12 +105,9 @@ public class TimetableStoragePlugin extends Plugin {
             getContext().getContentResolver().takePersistableUriPermission(tree, flags);
             Uri folder = DocumentsContract.buildDocumentUriUsingTree(tree, documentId);
             if (folder == null || !isDirectory(folder)) throw new IOException("Could not open the selected storage folder.");
-            String id = storageId(call);
-            boolean stored = preferences().edit()
-                .putString(preferenceKey("tree", id), tree.toString())
-                .putString(preferenceKey("folder", id), folder.toString()).commit();
-            if (!stored) throw new IOException("Could not remember the storage folder.");
-            call.resolve(readResult(storageId(call)));
+            // This picker is now an import operation. Do not replace the old migration
+            // reference before JS validation and the local database commit succeed.
+            call.resolve(readResult(storageId(call), folder));
         } catch (Exception error) {
             reject(call, error);
         }
@@ -119,91 +115,38 @@ public class TimetableStoragePlugin extends Plugin {
 
     @PluginMethod
     public void write(PluginCall call) {
-        String json = call.getString("json");
-        try {
-            validateJson(json);
-            String id = storageId(call);
-            Uri folder = authorizedFolder(id);
-            if (folder == null) throw new SecurityException("Choose a storage folder to save your timetable.");
-
-            // Verify a complete pending copy before touching the previously saved timetable.
-            Uri pending = file(folder, fileName(id, ".pending"));
-            writeText(pending, json);
-            if (!new JSONObject(json).toString().equals(new JSONObject(readText(pending)).toString())) {
-                throw new IOException("The new timetable could not be verified.");
-            }
-            Uri current = findChild(folder, fileName(id, ""));
-            if (current != null) {
-                String oldJson = readText(current);
-                try {
-                    validateJson(oldJson);
-                    writeText(file(folder, fileName(id, ".backup")), oldJson);
-                } catch (JSONException invalidFile) {
-                    // Recovery must not replace the valid backup with the damaged current file.
-                    writeText(file(folder, fileName(id, ".invalid")), oldJson);
-                }
-            }
-            Uri target = current != null ? current : file(folder, fileName(id, ""));
-            writeText(target, json);
-            String written = readText(target);
-            validateJson(written);
-            if (!new JSONObject(json).toString().equals(new JSONObject(written).toString())) {
-                throw new IOException("The saved timetable could not be verified. The previous backup is preserved.");
-            }
-            JSObject response = new JSObject();
-            response.put("saved", true);
-            response.put("location", folder != null ? folder.toString() : JSONObject.NULL);
-            call.resolve(response);
-        } catch (Exception error) {
-            reject(call, error);
-        }
+        call.reject("Legacy timetable files are read-only. Save through the local database and portable snapshots.", "LEGACY_READ_ONLY");
     }
 
     @PluginMethod
     public void remove(PluginCall call) {
-        try {
-            String id = storageId(call);
-            Uri folder = authorizedFolder(id);
-            if (folder == null && preferences().contains(preferenceKey("tree", id))) {
-                throw new SecurityException("Reconnect this semester's storage folder before deleting it.");
-            }
-            if (folder != null) {
-                for (String suffix : new String[] { ".pending", ".invalid", ".backup", "" }) {
-                    Uri document = findChild(folder, fileName(id, suffix));
-                    if (document != null && !DocumentsContract.deleteDocument(getContext().getContentResolver(), document)) {
-                        throw new IOException("Could not delete all semester files. Try again.");
-                    }
-                }
-            }
-            preferences().edit().remove(preferenceKey("tree", id)).remove(preferenceKey("folder", id)).commit();
-            call.resolve();
-        } catch (Exception error) {
-            reject(call, error);
-        }
+        call.reject("Legacy timetable files are retained for recovery.", "LEGACY_READ_ONLY");
     }
 
     private JSObject readResult(String id) throws Exception {
+        return readResult(id, authorizedFolder(id));
+    }
+
+    private JSObject readResult(String id, Uri folder) throws Exception {
         JSObject response = new JSObject();
-        Uri folder = authorizedFolder(id);
         response.put("connected", folder != null);
         response.put("needsAccess", folder == null && preferences().contains(preferenceKey("tree", id)));
         response.put("location", folder != null ? folder.toString() : JSONObject.NULL);
         if (folder == null) return response;
-        Uri current = findChild(folder, fileName(id, ""));
-        Uri backup = findChild(folder, fileName(id, ".backup"));
-        if (current == null && backup == null) return response;
-        try {
-            if (current == null) throw new IOException("The timetable file is missing.");
-            String json = readText(current);
-            validateJson(json);
-            response.put("json", json);
-        } catch (IOException | JSONException error) {
-            if (backup == null) throw error;
-            String json = readText(backup);
-            validateJson(json);
-            response.put("json", json);
-            response.put("recovered", true);
+        Exception lastError = null;
+        boolean found = false;
+        for (String suffix : new String[] { "", ".backup", ".pending" }) {
+            Uri candidate = findChild(folder, fileName(id, suffix));
+            if (candidate == null) continue;
+            found = true;
+            try {
+                String json = readText(candidate);
+                validateJson(json);
+                // Supply all readable candidates for full JS model validation before migration.
+                response.put(suffix.isEmpty() ? "json" : suffix.equals(".backup") ? "backupJson" : "pendingJson", json);
+            } catch (IOException | JSONException error) { lastError = error; }
         }
+        if (found && !response.has("json") && !response.has("backupJson") && !response.has("pendingJson")) throw lastError;
         return response;
     }
 
@@ -245,14 +188,6 @@ public class TimetableStoragePlugin extends Plugin {
         return null;
     }
 
-    private Uri file(Uri folder, String name) throws IOException {
-        Uri existing = findChild(folder, name);
-        if (existing != null) return existing;
-        Uri created = DocumentsContract.createDocument(getContext().getContentResolver(), folder, "application/json", name);
-        if (created == null) throw new IOException("Could not create " + name + ".");
-        return created;
-    }
-
     private String readText(Uri file) throws IOException {
         try (InputStream input = getContext().getContentResolver().openInputStream(file);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -264,14 +199,6 @@ public class TimetableStoragePlugin extends Plugin {
                 output.write(buffer, 0, count);
             }
             return output.toString(StandardCharsets.UTF_8.name());
-        }
-    }
-
-    private void writeText(Uri file, String json) throws IOException {
-        try (OutputStream output = getContext().getContentResolver().openOutputStream(file, "wt")) {
-            if (output == null) throw new IOException("Could not write the timetable file.");
-            output.write(json.getBytes(StandardCharsets.UTF_8));
-            output.flush();
         }
     }
 

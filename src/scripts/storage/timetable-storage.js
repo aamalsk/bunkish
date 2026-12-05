@@ -1,67 +1,89 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { validateTimetable, clone } from '../timetable/model.js';
+import { SAVED_KEY, DRAFT_KEY, validateDraft } from './validation.js';
 
 const NativeStorage = registerPlugin('TimetableStorage');
-const SAVED_KEY = 'bunkish.timetable.saved.v1';
-const PORTABLE_KEY = 'bunkish.timetable.portable.v1';
-const DRAFT_KEY = 'bunkish.timetable.draft.v1';
 
-export function createTimetableStorage({
-  semesterId = null, platform = Capacitor.getPlatform(), plugin = NativeStorage, local = globalThis.localStorage,
-} = {}) {
-  const native = platform === 'android';
-  let semesterSupport = false;
-  async function ensureSemesterSupport() {
-    if (!native || semesterId === null || semesterSupport) return;
-    try {
-      const capabilities = await plugin.capabilities();
-      if (capabilities.semesters !== true) throw new Error('Unsupported native bridge');
-      semesterSupport = true;
-    } catch {
-      throw new Error('Rebuild and install the updated Android app to use multiple semesters safely.');
+// The old native bridge is an import source only, never a second write target.
+export function createLegacyTimetableReader({ semesterId, plugin = NativeStorage }) {
+  async function access(select) {
+    if (semesterId !== null) {
+      try {
+        if ((await plugin.capabilities()).semesters !== true) throw new Error();
+      } catch { throw new Error('Rebuild and install the updated Android app to migrate multiple semesters safely.'); }
     }
+    const result = await (select ? plugin.requestDirectory({ semesterId }) : plugin.read({ semesterId }));
+    let invalid;
+    for (const [key, recovered] of [['json', false], ['backupJson', true], ['pendingJson', true]]) {
+      if (!result[key]) continue;
+      try { return { ...result, recovered, data: validateTimetable(JSON.parse(result[key])) }; }
+      catch (error) { invalid = error; }
+    }
+    if (invalid) throw invalid;
+    return { ...result, data: null };
   }
-  function parseSaved(json) {
+  return { read: () => access(false), connect: () => access(true) };
+}
+
+export function createTimetableStorage({ local = globalThis.localStorage,
+  migration = null, platform = Capacitor.getPlatform(), plugin, semesterId = null } = {}) {
+  // Standalone legacy imports also use one record as their commit point.
+  const recordKey = 'bunkish.timetable.local.v2';
+  const legacy = platform === 'android' && !migration ? createLegacyTimetableReader({ plugin, semesterId }) : null;
+  function saved() {
+    if (legacy) {
+      const raw = local.getItem(recordKey);
+      if (!raw) return null;
+      const record = JSON.parse(raw);
+      if (record.schemaVersion !== 2) throw new Error('Unsupported local timetable record.');
+      return record.data === null ? null : validateTimetable(record.data);
+    }
+    const json = local.getItem(SAVED_KEY);
     return json ? validateTimetable(JSON.parse(json)) : null;
   }
+  function commit(data) {
+    if (legacy) local.setItem(recordKey, JSON.stringify({ schemaVersion: 2, data }));
+    else if (local.saveTimetable) local.saveTimetable(JSON.stringify(data, null, 2));
+    else local.setItem(SAVED_KEY, JSON.stringify(data, null, 2));
+  }
+  async function prepare(select = false) {
+    if (migration) return migration.run(select);
+    if (!legacy || local.getItem(recordKey) !== null) return { connected: true };
+    const result = await (select ? legacy.connect() : legacy.read());
+    if (!result.connected && (result.needsAccess !== false || select)) return { ...result, connected: false };
+    const old = local.getItem(SAVED_KEY);
+    const data = result.data ?? (old ? validateTimetable(JSON.parse(old)) : null);
+    commit(data);
+    return { connected: true, recovered: result.recovered };
+  }
+  async function read(select = false) {
+    const result = await prepare(select);
+    return { ...result, data: result.connected ? saved() : null };
+  }
   return {
-    native,
-    async read() {
-      await ensureSemesterSupport();
-      if (!native) return { connected: true, data: parseSaved(local.getItem(SAVED_KEY)) };
-      const result = await plugin.read({ semesterId });
-      return { ...result, data: parseSaved(result.json) };
-    },
-    async connect() {
-      await ensureSemesterSupport();
-      if (!native) return { connected: true, data: parseSaved(local.getItem(SAVED_KEY)) };
-      const result = await plugin.requestDirectory({ semesterId });
-      return { ...result, data: parseSaved(result.json) };
-    },
+    get native() { return migration ? migration.pending() : Boolean(legacy && local.getItem(recordKey) === null); },
+    read: () => read(),
+    connect: () => read(true),
     async save(data) {
-      await ensureSemesterSupport();
       validateTimetable(data);
-      const json = JSON.stringify(data, null, 2);
-      if (native) await plugin.write({ json, semesterId });
-      if (!native) local.setItem(SAVED_KEY, json);
+      const result = await prepare();
+      if (!result.connected) throw new Error('Reconnect the old timetable folder to finish migration before saving.');
+      commit(data);
     },
     async clear() {
-      await ensureSemesterSupport();
-      if (native) await plugin.remove({ semesterId });
-      local.removeItem(SAVED_KEY);
+      const result = await prepare();
+      if (!result.connected) throw new Error('Reconnect the old timetable folder before clearing it.');
+      if (legacy) commit(null);
+      else local.removeItem(SAVED_KEY);
     },
     readDraft() {
       const json = local.getItem(DRAFT_KEY);
-      if (!json) return null;
-      const draft = JSON.parse(json);
-      validateTimetable(draft.data, { requireClasses: false });
-      return draft;
+      return json ? validateDraft(JSON.parse(json)) : null;
     },
     writeDraft(draft) {
+      validateDraft(draft);
       local.setItem(DRAFT_KEY, JSON.stringify(clone(draft)));
     },
-    clearDraft() {
-      local.removeItem(DRAFT_KEY);
-    },
+    clearDraft() { local.removeItem(DRAFT_KEY); },
   };
 }
