@@ -429,6 +429,7 @@
 .timetable-dialog {
   width: min(92vw, 410px);
   max-height: 85svh;
+  max-height: min(85dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px));
   padding: 22px;
   border: 1px solid #365241;
   border-radius: 18px;
