@@ -1,6 +1,7 @@
 import { newId } from '../timetable/model.js';
 import { createTimetableStorage } from './timetable-storage.js';
 import { createAttendanceStorage } from './attendance-storage.js';
+import { createPortableFiles, parsePortableFiles } from './portable-storage.js';
 
 const KEY = 'bunkish.semesters.v1';
 const LEGACY_KEYS = ['bunkish.timetable.saved.v1', 'bunkish.timetable.draft.v1', 'bunkish.attendance.v1'];
@@ -18,7 +19,7 @@ function newSemester(name, legacy = false) {
 }
 
 /** Metadata and local data share one write so migration and local deletion are atomic. */
-export function createSemesterStorage({ local = globalThis.localStorage, platform, plugin } = {}) {
+export function createSemesterStorage({ local = globalThis.localStorage, platform, plugin, onChange = () => {} } = {}) {
   function read() {
     const raw = local.getItem(KEY);
     if (!raw) {
@@ -56,6 +57,7 @@ export function createSemesterStorage({ local = globalThis.localStorage, platfor
     const json = JSON.stringify(data);
     local.setItem(KEY, json);
     if (local.getItem(KEY) !== json) throw new Error('Semester data could not be verified.');
+    onChange(data);
   }
 
   function find(data, id) {
@@ -101,6 +103,37 @@ export function createSemesterStorage({ local = globalThis.localStorage, platfor
   return {
     read,
     stores,
+    async exportPortableFiles() {
+      const data = read();
+      for (const semester of data.semesters) {
+        const timetable = stores(semester.id).timetable;
+        if (timetable.native) {
+          const result = await timetable.read();
+          if (result.data) semester.values['bunkish.timetable.portable.v1'] = JSON.stringify(result.data);
+        }
+      }
+      return createPortableFiles(data);
+    },
+    async restorePortableFiles(files) {
+      const imported = parsePortableFiles(files);
+      const current = read();
+      const recoveryKey = 'bunkish.recovery.v1';
+      const recovery = JSON.stringify(current);
+      local.setItem(recoveryKey, recovery);
+      if (local.getItem(recoveryKey) !== recovery) throw new Error('The recovery copy could not be verified. Existing data was preserved.');
+      for (const semester of imported.semesters) {
+        const portableTimetable = semester.values['bunkish.timetable.portable.v1'];
+        if (portableTimetable) semester.values['bunkish.timetable.saved.v1'] = portableTimetable;
+      }
+      write(imported);
+      for (const semester of imported.semesters) {
+        const timetable = stores(semester.id).timetable;
+        if (timetable.native && semester.values['bunkish.timetable.saved.v1']) {
+          await timetable.save(JSON.parse(semester.values['bunkish.timetable.saved.v1']));
+        }
+      }
+      return imported;
+    },
     create(name) {
       const semester = newSemester(name);
       const data = read();

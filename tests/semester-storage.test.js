@@ -147,6 +147,24 @@ test('corrupt semester metadata and invalid names never replace existing data', 
 });
 
 
+test('portable restoration replaces all data and keeps a recovery copy', async () => {
+  const local = memoryStorage();
+  const semesters = createSemesterStorage({ local, platform: 'web' });
+  const first = semesters.read().activeId;
+  await semesters.stores(first).timetable.save(timetable('Economics'));
+  const files = await semesters.exportPortableFiles();
+  const restored = createSemesterStorage({ local, platform: 'web' });
+  const second = restored.create('Second term');
+  await restored.stores(second).timetable.save(timetable('Physics'));
+  const before = JSON.stringify(restored.read());
+  await restored.restorePortableFiles(files);
+  assert.equal(restored.read().activeId, first);
+  assert.equal(restored.read().semesters.length, 1);
+  assert.equal((await restored.stores(first).timetable.read()).data.subjects[0].name, 'Economics');
+  assert.notEqual(before, JSON.stringify(restored.read()));
+  assert.ok(local.getItem('bunkish.recovery.v1'));
+});
+
 test('statistics remain independent even when two semesters use identical subject and class IDs', async () => {
   const semesters = createSemesterStorage({ local: memoryStorage(), platform: 'web' });
   const first = semesters.read().activeId;

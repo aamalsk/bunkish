@@ -3,6 +3,7 @@ import { validateTimetable, clone } from '../timetable/model.js';
 
 const NativeStorage = registerPlugin('TimetableStorage');
 const SAVED_KEY = 'bunkish.timetable.saved.v1';
+const PORTABLE_KEY = 'bunkish.timetable.portable.v1';
 const DRAFT_KEY = 'bunkish.timetable.draft.v1';
 
 export function createTimetableStorage({
@@ -42,12 +43,12 @@ export function createTimetableStorage({
       validateTimetable(data);
       const json = JSON.stringify(data, null, 2);
       if (native) await plugin.write({ json, semesterId });
-      else local.setItem(SAVED_KEY, json);
+      if (!native) local.setItem(SAVED_KEY, json);
     },
     async clear() {
       await ensureSemesterSupport();
       if (native) await plugin.remove({ semesterId });
-      else local.removeItem(SAVED_KEY);
+      local.removeItem(SAVED_KEY);
     },
     readDraft() {
       const json = local.getItem(DRAFT_KEY);

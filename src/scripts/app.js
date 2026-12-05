@@ -5,13 +5,16 @@ import { setupTimetable } from './timetable/controller.js';
 import { setupAttendance } from './attendance/controller.js';
 import { setupSettings } from './settings/controller.js';
 import { createSemesterStorage } from './storage/semester-storage.js';
+import { createPortableManager } from './storage/portable-manager.js';
 
 async function startApp() {
   const status = document.querySelector('.loading-status');
 
   try {
     loadPartials(templates);
-    const semesters = createSemesterStorage();
+    let portable;
+    const semesters = createSemesterStorage({ onChange: () => portable?.scheduleSync() });
+    portable = createPortableManager(semesters);
     let navigation;
     let settings;
     let attendance;
@@ -35,8 +38,8 @@ async function startApp() {
       }
     }
 
-    async function mount(id) {
-      if (id === mountedId) { updateLabels(); return; }
+    async function mount(id, { force = false } = {}) {
+      if (id === mountedId && !force) { updateLabels(); return; }
       loading = true;
       attendance?.destroy();
       if (mountedId) {
@@ -70,7 +73,8 @@ async function startApp() {
 
     const ready = mount(semesters.read().activeId);
     settings = setupSettings(document, semesters, {
-      onChange: mount,
+      portable,
+      onChange: (id, options) => mount(id, options),
       isBusy: () => loading || attendance.isBusy() || timetable.isBusy(),
     });
     navigation = setupNavigation(document, window, name => {

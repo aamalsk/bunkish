@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from '../timetable/render.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, portable = null } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -28,6 +28,10 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       <p class="settings-description">Manage your semesters and app preferences.</p>
       <div class="settings-list"><button class="settings-row" data-settings-action="semesters">
         <span>Semesters<small>${escapeHtml(active.name)} · Active</small></span>${icon('back', 'settings-chevron')}
+      </button><button class="settings-row" data-settings-action="portable-select">
+        <span>Portable data folder<small>Select a folder to copy and restore all Bunkish data</small></span>${icon('back', 'settings-chevron')}
+      </button><button class="settings-row" data-settings-action="portable-restore">
+        <span>Restore from folder<small>Replace current data after validation</small></span>${icon('back', 'settings-chevron')}
       </button></div>`}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
@@ -89,6 +93,15 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         content.querySelector('[data-screen-heading]')?.focus();
       }
       if (action === 'add') nameForm();
+      if (action === 'portable-select' && portable) {
+        await change(async () => {
+          const result = await portable.select();
+          message = `Portable folder connected${result.location ? `: ${result.location}` : ''}.`;
+        });
+      }
+      if (action === 'portable-restore' && portable) {
+        open('Restore portable data?', '<p>Validated data from the selected folder will replace the current semesters, attendance, timetables, drafts and subject settings. A recovery copy is retained before replacement.</p><button class="danger-button" data-portable-action="restore">Restore data</button><button class="outline-button" data-portable-action="cancel">Cancel</button>');
+      }
       if (action === 'switch' && id !== semesters.read().activeId) await change(() => semesters.activate(id));
       if (action === 'options') {
         const item = semesters.read().semesters.find(semester => semester.id === id);
@@ -118,6 +131,16 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       }
       if (action === 'cancel') dialog.close();
       if (action === 'delete') await change(() => semesters.remove(id));
+      const portableButton = event.target.closest('[data-portable-action]');
+      if (portableButton && portable) {
+        const portableAction = portableButton.dataset.portableAction;
+        if (portableAction === 'cancel') dialog.close();
+        if (portableAction === 'restore') await change(async () => {
+          const result = await portable.restore();
+          message = 'Portable data restored successfully.';
+          await onChange(result.activeId, { force: true });
+        });
+      }
     } catch (problem) { report(problem); }
   });
 
