@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Separate control plane: runs as the test APK owner and grants only fixture trees. -->
+        <provider android:name="com.bunkish.app.SwitchingFixtureProvider"
+            android:authorities="com.bunkish.app.test.switching.fixtures"
+            android:exported="true" />
         <provider android:name="com.bunkish.app.SwitchingDocumentsProvider"
             android:authorities="com.bunkish.app.test.switching"
             android:exported="true" android:grantUriPermissions="true"

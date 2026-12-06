@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ProviderInfo;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
@@ -62,8 +64,8 @@ public class DatasetStoragePluginTest {
     }
     private Uri provider(String authority, String method, String id) {
         Bundle args = new Bundle(); args.putString("authority", authority); args.putString("id", id);
-        args.putString("package", context.getPackageName());
-        Bundle reply = context.getContentResolver().call(Uri.parse("content://" + authority), method, null, args);
+        Bundle reply = context.getContentResolver().call(Uri.parse("content://" + AUTHORITY + ".fixtures"), method, null, args);
+        assertNotNull("Fixture controller returned no result", reply);
         return reply.getParcelable("tree");
     }
     private Uri folder(String name) { return provider(AUTHORITY, "fixture", run + "/" + name); }
@@ -84,15 +86,48 @@ public class DatasetStoragePluginTest {
         plugin.apply(call); return call;
     }
     @After public void cleanup() {
+        RuntimeException failure = null;
         for (String authority : new String[] { AUTHORITY, AUTHORITY + ".other" }) {
-            try { provider(authority, "cleanup", run); } catch (Exception ignored) { /* Not every test creates both providers. */ }
-        }
-        for (android.content.UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
-            if (permission.getUri().toString().contains(Uri.encode(run))) {
-                context.getContentResolver().releasePersistableUriPermission(permission.getUri(), RW);
+            try { provider(authority, "cleanup", run); }
+            catch (RuntimeException error) {
+                if (failure == null) failure = error; else failure.addSuppressed(error);
             }
         }
         context.deleteSharedPreferences(run);
+        // Owner-side cleanup revokes temporary AND persisted grants, including
+        // abandoned candidates. A failed cleanup must not silently contaminate later runs.
+        if (failure != null) throw failure;
+        for (android.content.UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
+            if ((AUTHORITY.equals(permission.getUri().getAuthority()) || (AUTHORITY + ".other").equals(permission.getUri().getAuthority()))
+                && DocumentsContract.getTreeDocumentId(permission.getUri()).startsWith(run + "/")) {
+                fail("Fixture permission survived cleanup: " + permission.getUri());
+            }
+        }
+    }
+    @Test public void fixtureTreesRequireExplicitOwnerGrantsAndSupportPersistenceAndRevocation() throws Exception {
+        ProviderInfo info = context.getPackageManager().resolveContentProvider(AUTHORITY, 0);
+        assertNotNull(info);
+        assertNotEquals(android.os.Process.myUid(), info.applicationInfo.uid);
+        assertEquals("android.permission.MANAGE_DOCUMENTS", info.readPermission);
+        assertEquals("android.permission.MANAGE_DOCUMENTS", info.writePermission);
+        assertTrue(info.grantUriPermissions);
+        Uri tree = provider(AUTHORITY, "prepare", run + "/ungranted");
+        Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        assertThrows(SecurityException.class, () -> context.getContentResolver().query(root, null, null, null, null));
+        assertThrows(SecurityException.class, () -> context.getContentResolver().takePersistableUriPermission(tree, RW));
+        provider(AUTHORITY, "grant", run + "/ungranted");
+        assertFalse(plugin.hasFolderPermission(tree));
+        String token = stage(tree);
+        assertFalse(plugin.hasFolderPermission(tree));
+        activate(token, files(token)).success();
+        assertTrue(plugin.hasFolderPermission(tree));
+        assertEquals("{}\n", files(token).getString("app-settings.json"));
+        // A tree grant must not expose the provider's private fixture controls.
+        Bundle args = new Bundle();
+        assertThrows(SecurityException.class, () -> context.getContentResolver().call(tree, "cleanup", null, args));
+        provider(AUTHORITY, "revoke", run + "/ungranted");
+        assertFalse(plugin.hasFolderPermission(tree));
+        assertThrows(SecurityException.class, () -> context.getContentResolver().query(root, null, null, null, null));
     }
     @Test public void tokensRouteToIndependentFoldersAndDocumentCachesCannotCrossTrees() throws Exception {
         Uri a = folder("A"), b = folder("B");
@@ -108,6 +143,54 @@ public class DatasetStoragePluginTest {
         assertNotNull(apply(tokenA, "{}\n", "WRONG").failure);
         plugin = new Native();
         assertEquals(updatedB.toString(), files(activeToken()).toString());
+    }
+    @Test public void documentIdsRoundTripAcrossQueriesCreationAndTreeContainment() throws Exception {
+        for (String authority : new String[] { AUTHORITY, AUTHORITY + ".other" }) {
+            Uri tree = provider(authority, "fixture", run + "/A");
+            Uri sibling = provider(authority, "fixture", run + "/A-other");
+            String parentId = DocumentsContract.getTreeDocumentId(tree);
+            Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, parentId);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId);
+            int count = 0;
+            try (Cursor cursor = context.getContentResolver().query(children,
+                new String[] { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME },
+                null, null, null)) {
+                assertNotNull(cursor);
+                while (cursor.moveToNext()) {
+                    String childId = cursor.getString(0);
+                    assertEquals(parentId + "/" + cursor.getString(1), childId);
+                    Uri child = DocumentsContract.buildDocumentUriUsingTree(tree, childId);
+                    assertEquals(parentId, DocumentsContract.getTreeDocumentId(child));
+                    assertTrue(DocumentsContract.isChildDocument(context.getContentResolver(), root, child));
+                    try (Cursor document = context.getContentResolver().query(child,
+                        new String[] { DocumentsContract.Document.COLUMN_DOCUMENT_ID }, null, null, null)) {
+                        assertNotNull(document);
+                        assertTrue(document.moveToFirst());
+                        assertEquals(childId, document.getString(0));
+                    }
+                    try (java.io.InputStream input = context.getContentResolver().openInputStream(child)) {
+                        assertNotNull(input);
+                        assertNotEquals(-1, input.read());
+                    }
+                    count++;
+                }
+            }
+            assertEquals(2, count);
+            Uri directory = DocumentsContract.createDocument(context.getContentResolver(), root,
+                DocumentsContract.Document.MIME_TYPE_DIR, "nested space-λ");
+            assertNotNull(directory);
+            assertEquals(parentId + "/nested space-λ", DocumentsContract.getDocumentId(directory));
+            Uri created = DocumentsContract.createDocument(context.getContentResolver(), directory, "application/json", "new #%.json");
+            assertNotNull(created);
+            assertEquals(parentId + "/nested space-λ/new #%.json", DocumentsContract.getDocumentId(created));
+            assertTrue(DocumentsContract.isChildDocument(context.getContentResolver(), root, created));
+            assertTrue(DocumentsContract.isChildDocument(context.getContentResolver(), directory, created));
+            String siblingId = DocumentsContract.getTreeDocumentId(sibling);
+            Uri siblingRoot = DocumentsContract.buildDocumentUriUsingTree(sibling, siblingId);
+            assertFalse(DocumentsContract.isChildDocument(context.getContentResolver(), root, siblingRoot));
+            Uri outsideTree = DocumentsContract.buildDocumentUriUsingTree(tree, siblingId + "/manifest.json");
+            assertThrows(SecurityException.class, () -> context.getContentResolver().query(outsideTree, null, null, null, null));
+        }
     }
     @Test public void staleCandidateSnapshotAndNullCandidateCannotActivateOrChangeTheOldFolder() throws Exception {
         Uri a = folder("A"), b = folder("B");

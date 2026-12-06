@@ -5,6 +5,8 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Binder;
+import android.os.Process;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
@@ -24,17 +26,28 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
     private File base;
 
     @Override public boolean onCreate() {
-        base = new File(getContext().getCacheDir(), "switching-provider-" + getClass().getSimpleName());
-        return base.isDirectory() || base.mkdirs();
+        try {
+            // Android cache paths can use an alias such as /data/user/0 while
+            // getCanonicalFile() resolves descendants through /data/data.
+            base = new File(getContext().getCacheDir(), "switching-provider-" + getClass().getSimpleName()).getCanonicalFile();
+            return base.isDirectory() || base.mkdirs();
+        } catch (java.io.IOException error) { return false; }
     }
     private File file(String id) throws FileNotFoundException {
         try {
             File result = new File(base, id).getCanonicalFile();
-            if (!result.getPath().startsWith(base.getCanonicalPath() + "/")) throw new FileNotFoundException("Unsafe test ID");
+            if (!id(result).equals(id)) throw new FileNotFoundException("Unsafe test ID");
             return result;
         } catch (java.io.IOException error) { throw new FileNotFoundException(error.getMessage()); }
     }
-    private String id(File file) { return base.toURI().relativize(file.toURI()).getPath().replaceAll("/$", ""); }
+    private String id(File file) throws FileNotFoundException {
+        try {
+            String path = file.getCanonicalPath();
+            String prefix = base.getPath() + "/";
+            if (!path.startsWith(prefix)) throw new FileNotFoundException("Unsafe test path");
+            return path.substring(prefix.length());
+        } catch (java.io.IOException error) { throw new FileNotFoundException(error.getMessage()); }
+    }
     private void write(File file, String text) throws java.io.IOException {
         try (FileOutputStream output = new FileOutputStream(file)) { output.write(text.getBytes(StandardCharsets.UTF_8)); }
     }
@@ -69,7 +82,10 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
         return cursor;
     }
     @Override public boolean isChildDocument(String parent, String child) {
-        return child.startsWith(parent + "/");
+        try {
+            File directory = file(parent);
+            return directory.isDirectory() && file(child).getPath().startsWith(directory.getPath() + "/");
+        } catch (FileNotFoundException error) { return false; }
     }
     @Override public String createDocument(String parent, String mime, String name) throws FileNotFoundException {
         if (name.contains("/") || name.equals("..")) throw new FileNotFoundException("Unsafe test name");
@@ -86,11 +102,19 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
         if (file.exists() && !file.delete()) throw new FileNotFoundException("Test cleanup failed");
     }
     @Override public void deleteDocument(String id) throws FileNotFoundException { remove(file(id)); }
+    private void revokeFixtures(String authority, File directory) throws FileNotFoundException {
+        if (!directory.isDirectory()) return;
+        File[] children = directory.listFiles();
+        if (children != null) for (File child : children) revokeFixtures(authority, child);
+        getContext().revokeUriPermission(DocumentsContract.buildTreeDocumentUri(authority, id(directory)),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+    }
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal) throws FileNotFoundException {
         return ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.parseMode(mode));
     }
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if (method.startsWith("android:")) return super.call(method, arg, extras);
+        if (Binder.getCallingUid() != Process.myUid()) throw new SecurityException("Fixture control requires provider ownership");
         // A fixture grants a real temporary/persistable tree permission to the
         // target app UID. No production provider or user directory is touched.
         try {
@@ -98,16 +122,18 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
             String id = extras.getString("id");
             Uri tree = DocumentsContract.buildTreeDocumentUri(authority, id);
             int rw = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-            if (method.equals("fixture")) {
+            if (method.equals("fixture") || method.equals("prepare")) {
                 File directory = file(id);
                 if (!directory.mkdirs()) throw new java.io.IOException("Fixture already exists");
                 write(new File(directory, "manifest.json"), "{\"fixture\":\"" + id + "\"}\n");
                 write(new File(directory, "app-settings.json"), "{}\n");
+            }
+            if (method.equals("fixture") || method.equals("grant")) {
                 getContext().grantUriPermission(extras.getString("package"), tree,
                     rw | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             } else if (method.equals("revoke")) getContext().revokeUriPermission(tree, rw);
-            else if (method.equals("cleanup")) remove(file(id));
-            else throw new IllegalArgumentException("Unknown fixture call");
+            else if (method.equals("cleanup")) { revokeFixtures(authority, file(id)); remove(file(id)); }
+            else if (!method.equals("prepare")) throw new IllegalArgumentException("Unknown fixture call");
             Bundle result = new Bundle(); result.putParcelable("tree", tree); return result;
         } catch (java.io.IOException error) { throw new IllegalStateException(error); }
     }
