@@ -12,6 +12,7 @@ test('Android selects and accepts one shared dataset without accessing browser p
     let granted = false;
     let accepted = 0;
     const plugin = {
+      async status() { return { configured: granted }; },
       async selectFolder() { granted = true; return {}; },
       async acceptFolder() { accepted++; },
       async read() { if (!granted) throw Object.assign(new Error('Reconnect'), { code: 'ACCESS_REVOKED' }); return { files: { ...files } }; },
@@ -24,6 +25,9 @@ test('Android selects and accepts one shared dataset without accessing browser p
       async createBackup({ files: snapshot }) { assert.deepEqual(snapshot, files); return {}; },
     };
     const store = createSemesterStorage({ platform: 'android', backend: createAndroidStorage(plugin) });
+    await store.prepare({ allowUnconfigured: true });
+    assert.equal(store.configured, false);
+    assert.deepEqual(files, {});
     await assert.rejects(store.prepare(), { code: 'ACCESS_REVOKED' });
     assert.deepEqual(files, {});
     await store.connect();

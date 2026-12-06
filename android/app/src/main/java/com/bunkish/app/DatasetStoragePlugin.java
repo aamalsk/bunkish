@@ -59,6 +59,9 @@ public class DatasetStoragePlugin extends Plugin {
         return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
     }
     private interface Work { JSObject run() throws Exception; }
+    @PluginMethod public void status(PluginCall call) {
+        run(call, () -> new JSObject().put("configured", candidate != null || preferences().contains("tree")));
+    }
     private void run(PluginCall call, Work work) {
         getBridge().execute(() -> {
             synchronized (this) {

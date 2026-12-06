@@ -35,9 +35,13 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       </button><button class="settings-row settings-option" data-settings-action="restore">
         <span class="settings-option-label">${icon('restore')}<span>Restore from folder or ZIP file</span></span>
       </button></div>`}
+      ${!semesters.configured ? '<p class="settings-message" role="status">Explore Bunkish freely. Add a timetable to select a storage folder before managing semesters, backups or saved preferences.</p>' : ''}
       ${semesters.warning ? `<p class="settings-message" role="status">${escapeHtml(semesters.warning)}</p>` : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
-    content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+    content.querySelectorAll('button').forEach(button => {
+      const needsStorage = ['add', 'options', 'switch', 'backup', 'restore'].includes(button.dataset.settingsAction);
+      button.disabled = busy || (!semesters.configured && needsStorage);
+    });
   }
 
   function open(title, html) {
@@ -102,6 +106,9 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     if (!button || busy) return;
     const { settingsAction: action, id } = button.dataset;
     try {
+      if (!semesters.configured && ['add', 'options', 'switch', 'backup', 'restore'].includes(action)) {
+        throw new Error('Add a timetable and select a storage folder before managing saved data.');
+      }
       if (action === 'semesters') {
         page = 'semesters';
         message = '';

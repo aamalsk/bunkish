@@ -8,6 +8,7 @@ export function createAndroidStorage(plugin = Native) {
   });
   return {
     ...backend,
+    async isConfigured() { return (await plugin.status()).configured; },
     async select() { return plugin.selectFolder(); },
     async accept() { await plugin.acceptFolder(); },
     async backup(files) { return plugin.createBackup({ files }); },

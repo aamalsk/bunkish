@@ -72,3 +72,60 @@ test('restoration invalidates old adapters even with identical semester IDs', as
   await assert.rejects(stale.attendance.save(newAttendance()), /restored/);
   await assert.rejects(stale.saveSubjectSettings({}), /restored/);
 });
+
+test('preview rejects all persistent mutations, backups and restores without writing files', async () => {
+  const backend = memoryBackend();
+  backend.isConfigured = async () => false;
+  const store = createSemesterStorage({ platform: 'android', backend });
+  await store.prepare({ allowUnconfigured: true });
+  const before = store.read();
+  const id = before.activeId;
+  const scoped = store.stores(id);
+  const operations = [
+    () => store.create('Second'), () => store.rename(id, 'Renamed'), () => store.activate(id),
+    () => store.remove(id), () => store.saveSettings({ theme: 'dark' }),
+    () => scoped.timetable.save(timetable()), () => scoped.timetable.writeDraft({}),
+    () => scoped.timetable.clear(), () => scoped.timetable.clearDraft(),
+    () => scoped.attendance.save(newAttendance()), () => scoped.attendance.clear(),
+    () => scoped.saveSubjectSettings({}), () => store.exportPortableFiles(),
+    () => store.createBackup(), () => store.restorePortableFiles({}),
+  ];
+  for (const operation of operations) await assert.rejects(operation(), /select a storage folder/);
+  assert.deepEqual(store.read(), before);
+  assert.deepEqual(await backend.snapshot(), {});
+});
+
+test('selecting an existing folder replaces preview with all saved data and invalidates preview adapters', async () => {
+  const original = await populated();
+  const files = await original.exportPortableFiles();
+  const backend = memoryBackend(files);
+  backend.isConfigured = async () => false;
+  backend.select = async () => ({});
+  const store = createSemesterStorage({ platform: 'android', backend });
+  await store.prepare({ allowUnconfigured: true });
+  const stale = store.stores(store.read().activeId);
+  await store.connect();
+  assert.equal(store.configured, true);
+  assert.deepEqual(store.read(), original.read());
+  assert.deepEqual(await backend.snapshot(), files);
+  await assert.rejects(stale.timetable.writeDraft({}), /restored or changed/);
+});
+
+test('failed folder selection preserves preview and permits a verified restore into the selected folder', async () => {
+  const backend = memoryBackend({ 'manifest.json': '{broken' });
+  backend.isConfigured = async () => false;
+  backend.select = async () => ({});
+  const store = createSemesterStorage({ platform: 'android', backend });
+  await store.prepare({ allowUnconfigured: true });
+  const before = store.read();
+  await assert.rejects(store.connect(), /invalid JSON/);
+  assert.deepEqual(store.read(), before);
+  assert.equal(store.configured, false);
+  assert.deepEqual(await backend.snapshot(), { 'manifest.json': '{broken' });
+  await assert.rejects(store.prepare(), /invalid JSON/);
+  assert.deepEqual(store.read(), before);
+  const source = await populated();
+  await store.restorePortableFiles(await source.exportPortableFiles());
+  assert.equal(store.configured, true);
+  assert.deepEqual(store.read().semesters, source.read().semesters);
+});

@@ -1,8 +1,9 @@
-import { memoryTimetable } from './helpers/storage.js';
+import { memoryBackend, memoryTimetable } from './helpers/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newTimetable, defaultClasses } from '../src/scripts/timetable/model.js';
 import { setupTimetable } from '../src/scripts/timetable/controller.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 
 // A small DOM boundary double: exercise real controller handlers without a browser.
 function element() {
@@ -15,7 +16,7 @@ function element() {
     querySelectorAll() { return []; },
   };
 }
-function screen(storage) {
+function screen(storage, options) {
   const content = element();
   const dialog = element();
   const formContent = element();
@@ -43,7 +44,7 @@ function screen(storage) {
       },
     },
   };
-  const controller = setupTimetable(root, storage);
+  const controller = setupTimetable(root, storage, options);
   controller.onNavigate('timetable');
   return {
     ...controller, content, dialog, error, header,
@@ -135,4 +136,54 @@ test('failed saves retain the editor and report unsaved changes', async () => {
   assert.match(app.content.innerHTML, /Storage full/);
   assert.ok(storage.readDraft());
   assert.equal((await storage.read()).data, null);
+});
+
+test('both timetable entry points wait for storage and cancellation creates no draft', async () => {
+  for (const entry of ['button', 'attendance']) {
+    const storage = memoryTimetable();
+    let finish;
+    let requests = 0;
+    const app = screen(storage, { onBeforeSetup: () => { requests++; return new Promise(resolve => { finish = resolve; }); } });
+    await app.ready;
+    const pending = entry === 'button' ? app.click('setup') : app.startSetup();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests, 1);
+    assert.equal(storage.readDraft(), null);
+    assert.match(app.content.innerHTML, /No timetable yet/);
+    await app.click('setup');
+    assert.equal(requests, 1);
+    finish(false);
+    await pending;
+    await app.flushDraft();
+    assert.equal(storage.readDraft(), null);
+    assert.equal(app.isBusy(), false);
+  }
+});
+
+test('folder handoff starts setup with fresh adapters and saves drafts only to the selected dataset', async () => {
+  const backend = memoryBackend();
+  backend.isConfigured = async () => false;
+  backend.select = async () => ({});
+  const semesters = createSemesterStorage({ platform: 'android', backend });
+  await semesters.prepare({ allowUnconfigured: true });
+  let connected;
+  const preview = screen(semesters.stores(semesters.read().activeId).timetable, {
+    async onBeforeSetup() {
+      await semesters.connect();
+      connected = screen(semesters.stores(semesters.read().activeId).timetable);
+      await connected.ready;
+      await connected.startSetup();
+      return false;
+    },
+  });
+  await preview.ready;
+  assert.deepEqual(await backend.snapshot(), {});
+  await preview.startSetup();
+  await connected.flushDraft();
+  assert.match(connected.content.innerHTML, /Add Subject/);
+  assert.match(preview.content.innerHTML, /No timetable yet/);
+  assert.equal(semesters.configured, true);
+  const files = await backend.snapshot();
+  assert.ok(files['manifest.json']);
+  assert.ok(files[`semesters/${semesters.read().activeId}/draft.json`]);
 });

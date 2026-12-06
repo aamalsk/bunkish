@@ -9,8 +9,8 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-async function screen(restoration = null, { onChange = async () => {} } = {}) {
-  const semesters = await memoryRepository();
+async function screen(restoration = null, { onChange = async () => {}, semesters = null } = {}) {
+  semesters ??= await memoryRepository();
   const content = element();
   const dialog = element();
   const body = element();
@@ -170,4 +170,21 @@ test('a view reload error after commit reports successful restoration with resta
   assert.equal(app.dialog.open, false);
   assert.match(app.content.innerHTML, /Data restored successfully. Restart Bunkish/);
   assert.equal(app.error.hidden, true);
+});
+
+test('preview settings remain browsable while actions requiring storage are blocked', async () => {
+  const semesters = await memoryRepository();
+  Object.defineProperty(semesters, 'configured', { get: () => false });
+  let selections = 0;
+  const app = await screen({ async select() { selections++; } }, { semesters });
+  assert.match(app.content.innerHTML, /Add a timetable to select a storage folder/);
+  await app.click('semesters');
+  assert.match(app.content.innerHTML, /Semester 1/);
+  for (const action of ['add', 'options', 'backup', 'restore']) {
+    await app.click(action, semesters.read().activeId);
+    assert.equal(app.dialog.open, false);
+    assert.match(app.content.innerHTML, /select a storage folder before managing saved data/);
+  }
+  assert.equal(selections, 0);
+  assert.equal(semesters.read().semesters.length, 1);
 });
