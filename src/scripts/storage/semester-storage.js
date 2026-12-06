@@ -1,5 +1,5 @@
 import { newId } from '../timetable/model.js';
-import { createPortableFiles, parsePortableFiles } from './portable-storage.js';
+import { createPortableFiles, parsePortableFiles, validatePortableInventory } from './portable-storage.js';
 import { validateName, validateDatabase } from './validation.js';
 import { createAndroidStorage } from './android-storage.js';
 import { localDateIso, reconcileAttendanceHistory } from '../attendance/model.js';
@@ -16,6 +16,13 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
   let uncertain = false;
   let writeBlocked = false;
   let selectionRecovery = null;
+  let integrityProblem = '';
+  const integrityListeners = new Set();
+  function blockIntegrity(error) {
+    writeBlocked = true;
+    integrityProblem = `Dataset integrity could not be confirmed. ${error.message} Attendance recommendations are paused. Reconnect the folder or use recovery options in Settings.`;
+    for (const listener of integrityListeners) listener(integrityProblem, structuredClone(data));
+  }
   function requireConfirmed() {
     if (uncertain || backend.uncertain) throw Object.assign(new Error('Confirm a data folder before using dataset data.'), { code: 'CONNECTION_UNCERTAIN' });
   }
@@ -37,18 +44,35 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
     if (!data) throw new Error('Connect a valid storage folder before editing.');
     return structuredClone(data);
   }
+  async function revalidate() {
+    requireStorage();
+    try {
+      const persisted = await backend.snapshot();
+      // Models were validated on load. Fresh checksums plus exact byte equality
+      // validate that same dataset without reparsing unchanged attendance history.
+      await validatePortableInventory(persisted);
+      if (Object.keys({ ...files, ...persisted }).some(path => files[path] !== persisted[path])) throw new Error('Storage files changed outside Bunkish.');
+      return persisted;
+    } catch (error) { blockIntegrity(error); throw error; }
+  }
   async function commit(candidate, { allowSelected = false } = {}) {
     requireStorage({ allowSelected });
     validateDatabase(candidate);
-    if (!writeBlocked && data && JSON.stringify(candidate) === JSON.stringify(data)) return;
+    if (!writeBlocked && data && JSON.stringify(candidate) === JSON.stringify(data)) { await revalidate(); return; }
     candidate.revision = newId();
     const valid = data !== null && !preview && !writeBlocked;
     const next = await createPortableFiles(candidate, valid ? files : {});
-    const result = await backend.commit(next, { originalValid: valid || !Object.keys(files || {}).length });
+    let result;
+    try { result = await backend.commit(next, { originalValid: valid || !Object.keys(files || {}).length }); }
+    catch (error) {
+      if (error.integrityFailure || ['DATASET_INTEGRITY', 'RECOVERY_CONFLICT'].includes(error.code)) blockIntegrity(error);
+      throw error;
+    }
     files = next;
     data = candidate;
     preview = false;
     writeBlocked = false;
+    integrityProblem = '';
     warning = result?.warning || '';
   }
   async function load({ existingOnly = false, staged = false, selected = false } = {}) {
@@ -71,6 +95,7 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
       // native folder reference is durable. Reads during staging still see A.
       files = loadedFiles; data = loadedData; preview = false; warning = loadedWarning;
       uncertain = false; writeBlocked = false;
+      integrityProblem = '';
       if (staged) epoch++;
       return read();
     } catch (error) {
@@ -102,6 +127,8 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
     get connectionIdentity() { return backend.identity ?? null; },
     get connectionUncertain() { return uncertain || Boolean(backend.uncertain); },
     get connectionUnavailable() { return writeBlocked; },
+    get integrityProblem() { return integrityProblem; },
+    onIntegrityFailure(listener) { integrityListeners.add(listener); return () => integrityListeners.delete(listener); },
     get selectionRecovery() { return selectionRecovery && { ...selectionRecovery }; },
     get configured() { return data !== null && !preview && !uncertain && !backend.uncertain && !writeBlocked; },
     prepare: ({ allowUnconfigured = false } = {}) => enqueue(async () => {
@@ -179,6 +206,7 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
       try { return await load({ staged: true }); }
       catch (error) { writeBlocked = true; throw error; }
     }),
+    revalidate: () => enqueue(revalidate),
     isBusy: () => pending > 0,
     get warning() { return warning; },
     stores(id) {
@@ -236,19 +264,14 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
       const version = epoch;
       return enqueue(async () => {
         if (version !== epoch) throw new Error('The dataset changed. Select the operation again.');
-        requireStorage();
-        const snapshot = await backend.snapshot();
-        await parsePortableFiles(snapshot);
-        return snapshot;
+        return revalidate();
       });
     },
     createBackup() {
       const version = epoch;
       return enqueue(async () => {
         if (version !== epoch) throw new Error('The dataset changed. Select the operation again.');
-        requireStorage();
-        const snapshot = await backend.snapshot();
-        await parsePortableFiles(snapshot);
+        const snapshot = await revalidate();
         return backend.backup(snapshot);
       });
     },

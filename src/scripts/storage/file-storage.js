@@ -1,9 +1,11 @@
-import { digest, json, parsePortableFiles, contentBytes } from './portable-storage.js';
+import { digest, json, parsePortableFiles, validatePortableInventory, contentBytes } from './portable-storage.js';
 import { newId } from '../timetable/model.js';
 
 const PREFIX = 'transactions/';
 const activeFiles = files => Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith(PREFIX)));
 const hash = text => text === null ? null : digest(text);
+const differs = (before, after) => Object.keys({ ...before, ...after }).some(path => before[path] !== after[path]);
+const integrityError = error => Object.assign(new Error(`Dataset integrity check failed. ${error.message} Existing files were preserved. Open Settings to reconnect or use recovery options.`), { code: error.code || 'DATASET_INTEGRITY', integrityFailure: true });
 
 // io.apply must durably write/close/read back every write, and compare checks before mutation.
 // Recovery also requests checks at each native mutation and after the batch;
@@ -30,6 +32,13 @@ export function createFileStorage(io) {
   async function commit(next, { originalValid = true } = {}) {
     if (!files) await load();
     if (blocked) throw new Error('Recover the interrupted operation before saving again.');
+    try {
+      // Read the authoritative tree, including unchanged documents and new paths.
+      // Never adopt external edits into the cache or regenerate their checksums.
+      const persisted = await io.read();
+      if (originalValid && Object.keys(persisted).length) await validatePortableInventory(persisted);
+      if (differs(files, persisted)) throw new Error('Storage files changed outside Bunkish.');
+    } catch (error) { blocked = true; throw integrityError(error); }
     const before = activeFiles(files);
     const changed = [...new Set([...Object.keys(before), ...Object.keys(next)])].filter(path => before[path] !== next[path]);
     if (!changed.length) return {};
@@ -49,6 +58,7 @@ export function createFileStorage(io) {
     const seal = json({ sha256: await digest(plan) });
     const outcome = json({ state: 'committed', manifest: await hash(next['manifest.json'] ?? null) });
     blocked = true;
+    let activeAttempted = false;
     try {
       const checks = Object.fromEntries(changed.map(path => [path, before[path] ?? null]));
       // Check the root manifest even when only preparing a deletion/recovery operation.
@@ -60,14 +70,21 @@ export function createFileStorage(io) {
       const writes = Object.fromEntries(changed.filter(path => next[path] !== undefined).map(path => [path, next[path]]));
       const removes = changed.filter(path => next[path] === undefined);
       // Native apply writes manifest.json last, after all domain documents.
-      await io.apply({ checks, writes, removes });
+      const inventory = { ...files, ...Object.fromEntries(changed.filter(path => before[path] === undefined).map(path => [path, null])) };
+      activeAttempted = true;
+      await io.apply({ inventory: true, checks: inventory, writes, removes });
       Object.assign(files, writes);
       for (const path of removes) delete files[path];
+      // Do not publish a successful outcome or discard recovery originals if an
+      // unchanged document changed while the transaction was being applied.
+      const persisted = await io.read();
+      if (differs(files, persisted)) throw integrityError(new Error('Storage files changed outside Bunkish during the save.'));
+      await validatePortableInventory(activeFiles(persisted));
       await io.apply({ writes: { [prefix + 'outcome.json']: outcome } });
       files[prefix + 'outcome.json'] = outcome;
     } catch (error) {
       // A lost response may follow an actual commit. Reload before any retry; never guess.
-      throw Object.assign(new Error(`${error.message} Changes are not confirmed saved. Reconnect storage to recover before retrying.`), { code: error.code || 'RECOVERY_REQUIRED' });
+      throw Object.assign(new Error(`${error.message} Changes are not confirmed saved. Reconnect storage to recover before retrying.`), { code: error.code || 'RECOVERY_REQUIRED', integrityFailure: error.integrityFailure || activeAttempted });
     }
     try { await cleanup(prefix, outcome); blocked = false; return {}; }
     catch { return { warning: 'Data was saved, but transaction cleanup needs recovery before another save.' }; }

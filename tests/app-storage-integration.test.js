@@ -45,6 +45,149 @@ async function boot(t, setup = async () => {}) {
   return { ...fixtureData, ...dom, app };
 }
 
+test('foreground validation detects unchanged timetable corruption before showing cached recommendations', async t => {
+  const { app, disk, root, click } = await boot(t);
+  root.hidden = true;
+  await root.emit('visibilitychange');
+  const id = app.semesters.read().activeId;
+  disk.folders.A[`semesters/${id}/timetable.json`] += ' ';
+  const changed = structuredClone(disk.folders.A);
+  root.hidden = false;
+  await root.emit('visibilitychange');
+  assert.equal(app.semesters.connectionUnavailable, true);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge|class-row/);
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /integrity|checksum|changed outside/i);
+  assert.deepEqual(disk.folders.A, changed);
+  await click(settings);
+  assert.match(root.querySelector('[data-settings-content]').textContent, /integrity|checksum|changed outside/i);
+  assert.ok(root.querySelector('[data-settings-action="storage"]'));
+});
+
+test('foreground checks pause cached views until a healthy folder is validated without rewriting it', async t => {
+  const { app, disk, root, click } = await boot(t);
+  const before = structuredClone(disk.folders.A);
+  let release;
+  let reads = 0;
+  disk.hooks.read = name => {
+    if (name !== 'A') return;
+    reads++;
+    return new Promise(resolve => { release = resolve; });
+  };
+  const validating = root.emit('visibilitychange');
+  await until(() => release);
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Checking the data folder/);
+  await click('[data-view="management"]');
+  assert.doesNotMatch(root.querySelector('[data-management-content]').innerHTML, /percentage|safe-badge|class-row/);
+  await root.emit('visibilitychange');
+  assert.equal(reads, 1, 'Duplicate foreground events share the outstanding check');
+  release();
+  await validating;
+  await app.attendance.flushHistory();
+  assert.equal(app.semesters.connectionUnavailable, false);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').textContent, /Checking the data folder/);
+  assert.deepEqual(disk.folders.A, before);
+});
+
+test('foreground detects missing, unexpected and valid externally revised datasets without adopting stale caches', async t => {
+  for (const mutation of ['missing', 'unexpected', 'valid revision', 'attendance checksum']) {
+    await t.test(mutation, async t => {
+      const { app, disk, root } = await boot(t);
+      const id = app.semesters.read().activeId;
+      if (mutation === 'missing') delete disk.folders.A[`semesters/${id}/timetable.json`];
+      if (mutation === 'unexpected') disk.folders.A['external.json'] = '{}';
+      if (mutation === 'attendance checksum') disk.folders.A[`semesters/${id}/attendance.json`] += ' ';
+      if (mutation === 'valid revision') {
+        const data = await parsePortableFiles(disk.folders.A);
+        data.semesters[0].name = 'External semester';
+        data.revision = crypto.randomUUID();
+        disk.folders.A = await createPortableFiles(data);
+      }
+      const changed = structuredClone(disk.folders.A);
+      await root.emit('visibilitychange');
+      assert.equal(app.semesters.connectionUnavailable, true);
+      assert.throws(() => app.semesters.read(), /unavailable/);
+      assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge|class-row/);
+      assert.deepEqual(disk.folders.A, changed);
+    });
+  }
+});
+
+test('a rejected routine save immediately hides recommendations and exposes existing recovery options', async t => {
+  const { app, disk, root, click } = await boot(t);
+  const id = app.semesters.read().activeId;
+  const original = structuredClone(disk.folders.A);
+  disk.folders.A[`semesters/${id}/timetable.json`] += ' ';
+  const changed = structuredClone(disk.folders.A);
+  await assert.rejects(app.semesters.rename(id, 'Unrelated'), /integrity/);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge|class-row/);
+  await click(settings);
+  const opening = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  const panel = root.querySelector('.storage-setup');
+  const button = label => panel.querySelectorAll('button').find(button => button.textContent === label);
+  await button('Recovery for connected folder').emit('click');
+  assert.equal(button('Restore from folder or ZIP file').hidden, false);
+  await button('Recover interrupted operation').emit('click');
+  assert.match(panel.textContent, /checksum/);
+  assert.deepEqual(disk.folders.A, changed, 'Recovery never repairs external corruption automatically');
+  // The owner restores the original bytes externally, then explicitly retries.
+  disk.folders.A = original;
+  await button('Retry folder access').emit('click');
+  await opening;
+  assert.equal(app.semesters.connectionUnavailable, false);
+  await app.attendance.flushHistory();
+  await click('[data-view="attendance"]');
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').textContent, /integrity|Checking the data folder/);
+  assert.deepEqual(disk.folders.A, original);
+});
+
+test('a foreground return during a cancelled folder prompt still validates before resuming cached views', async t => {
+  const { app, disk, root, click } = await boot(t);
+  const id = app.semesters.read().activeId;
+  await click(settings);
+  const opening = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  root.hidden = true;
+  await root.emit('visibilitychange');
+  disk.folders.A[`semesters/${id}/timetable.json`] += ' ';
+  const changed = structuredClone(disk.folders.A);
+  root.hidden = false;
+  await root.emit('visibilitychange');
+  await root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Not now').emit('click');
+  await opening;
+  assert.equal(app.semesters.connectionUnavailable, true);
+  await click('[data-view="attendance"]');
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge|class-row/);
+  assert.deepEqual(disk.folders.A, changed);
+});
+
+test('another background/foreground cycle during a pending check requires a fresh snapshot', async t => {
+  const { app, disk, plugin, root } = await boot(t);
+  const id = app.semesters.read().activeId;
+  const read = plugin.read;
+  let release;
+  let reads = 0;
+  plugin.read = async options => {
+    const snapshot = await read(options);
+    if (++reads === 1) await new Promise(resolve => { release = resolve; });
+    return snapshot;
+  };
+  const validating = root.emit('visibilitychange');
+  await until(() => release);
+  root.hidden = true;
+  await root.emit('visibilitychange');
+  disk.folders.A[`semesters/${id}/timetable.json`] += ' ';
+  const changed = structuredClone(disk.folders.A);
+  root.hidden = false;
+  await root.emit('visibilitychange');
+  release();
+  await validating;
+  assert.equal(reads, 2);
+  assert.equal(app.semesters.connectionUnavailable, true);
+  assert.deepEqual(disk.folders.A, changed);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge|class-row/);
+});
+
 test('Settings Open folder offers recovery for a newly selected interrupted dataset', async t => {
   const { app, disk, root, click } = await boot(t);
   disk.folders.B = await interruptedFiles(disk.folders.B);
@@ -393,6 +536,10 @@ test('external revisions prevent retained edits from overwriting the reconnected
   const external = await parsePortableFiles(disk.folders.A);
   external.revision = crypto.randomUUID();
   external.semesters[0].timetable.subjects[0].name = 'Edited outside Bunkish';
+  // Publish consistent pending snapshots; automatic history capture should not
+  // create an unrelated save just because the external subject name changed.
+  const item = external.semesters[0];
+  item.attendance = captureAttendanceHistory(item.timetable, item.attendance, new Date(), item.tracking);
   disk.folders.A = await createPortableFiles(external);
   const changed = structuredClone(disk.folders.A);
   delete disk.hooks.apply;

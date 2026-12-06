@@ -259,6 +259,7 @@ export function setupAttendance(
     },
     async flushHistory() { capture(); await queue; },
     unsavedAttendance() { return unsaved || dirty ? structuredClone(unsaved || state.attendance) : null; },
+    pause() { suspended = true; clearTimer(); if (dialog.open) dialog.close(); },
     async suspend({ preserveOnFailure = false } = {}) {
       capture(); suspended = true; clearTimer();
       try { await queue; }

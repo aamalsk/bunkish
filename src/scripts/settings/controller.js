@@ -15,6 +15,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   function render() {
     if (semesters.connectionUncertain || semesters.connectionUnavailable) {
       content.innerHTML = '<h2>Confirm your data folder</h2><p role="alert">The active folder connection could not be confirmed. Attendance recommendations and dataset operations are paused. Open or reconnect a folder to continue.</p><button class="settings-row" data-settings-action="open-folder">Open data folder</button><button class="settings-row" data-settings-action="storage">Reconnect or select storage folder</button>';
+      if (semesters.integrityProblem) content.querySelector('[role="alert"]').textContent = semesters.integrityProblem;
       content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
       return;
     }

@@ -35,13 +35,16 @@ test('Android selects and accepts one shared dataset without accessing browser p
     assert.equal(accepted, 1);
     await store.stores(store.read().activeId).timetable.save(timetable());
     await store.createBackup();
+    const beforeData = store.read();
     const before = { ...files };
     granted = false;
     await assert.rejects(store.rename(store.read().activeId, 'Unsaved'), { code: 'ACCESS_REVOKED' });
     assert.deepEqual(files, before);
     const reinstalled = createSemesterStorage({ backend: createAndroidStorage(plugin) });
     await reinstalled.connect();
-    assert.deepEqual(reinstalled.read(), store.read());
+    assert.equal(store.connectionUnavailable, true);
+    assert.throws(() => store.read(), /unavailable/);
+    assert.deepEqual(reinstalled.read(), beforeData);
   } finally {
     keys.forEach((key, index) => {
       if (descriptors[index]) Object.defineProperty(globalThis, key, descriptors[index]);

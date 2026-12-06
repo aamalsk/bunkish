@@ -55,10 +55,14 @@ export function device(folders) {
         await disk.hooks.read?.(name);
         return { files: structuredClone(disk.folders[name]) };
       },
-      async apply({ connection, checks = {}, writes = {}, removes = [] }) {
+      async apply({ connection, checks = {}, writes = {}, removes = [], inventory = false }) {
         const { name } = target(connection);
         await disk.hooks.apply?.(name);
         const files = disk.folders[name];
+        if (inventory && (Object.keys(files).some(path => !Object.hasOwn(checks, path))
+          || Object.entries(checks).some(([path, text]) => (files[path] ?? null) !== text))) {
+          throw Object.assign(new Error('Storage files changed outside Bunkish.'), { code: 'RECOVERY_CONFLICT' });
+        }
         for (const [path, text] of Object.entries(checks)) assert.equal(files[path] ?? null, text);
         Object.assign(files, writes);
         for (const path of removes) delete files[path];

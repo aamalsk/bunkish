@@ -342,6 +342,7 @@ export function setupTimetable(
       return clone({ data: state.data, stage: ['subjects', 'schedule', 'review'].includes(state.stage) ? state.stage : 'subjects', day: state.day,
         initializedSchedule: state.initializedSchedule, baseSavedAt: state.baseSavedAt });
     },
+    pause() { suspended = true; if (dialog.open) dialog.close(); },
     async suspend({ preserveOnFailure = false } = {}) {
       suspended = true;
       if (state.busy && !preparingSetup) await busyTask.catch(() => {});

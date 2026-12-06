@@ -61,7 +61,7 @@ export async function createPortableFiles(data, previous = {}) {
   if (total + byteLength(files['manifest.json']) > MAX_TOTAL_BYTES || Object.keys(files).length > MAX_FILES) throw new Error('The dataset exceeds the supported size limit.');
   return files;
 }
-export async function parsePortableFiles(files) {
+export async function validatePortableInventory(files) {
   if (!isObject(files) || typeof files['manifest.json'] !== 'string') throw new Error('The folder does not contain a Bunkish manifest.json.');
   const manifest = object(files['manifest.json'], 'manifest.json');
   if (manifest.format !== FORMAT || manifest.schemaVersion !== 1) throw new Error('Unsupported Bunkish storage format. Existing data was preserved.');
@@ -78,6 +78,11 @@ export async function parsePortableFiles(files) {
     if (!isObject(info) || info.bytes !== byteLength(text) || info.sha256 !== await digest(text)) throw new Error(`Missing file or checksum mismatch: ${path}`);
   }
   if (total > MAX_TOTAL_BYTES) throw new Error('The dataset exceeds the supported size limit.');
+  return manifest;
+}
+export async function parsePortableFiles(files) {
+  const manifest = await validatePortableInventory(files);
+  const paths = Object.keys(files);
   const settings = object(files['app-settings.json'], 'app-settings.json');
   const index = object(files['semesters/index.json'], 'semesters/index.json');
   if (settings.schemaVersion !== 1 || index.schemaVersion !== 1 || !Array.isArray(index.semesters)) throw new Error('Invalid settings or semester index.');

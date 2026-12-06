@@ -36,13 +36,17 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     let currentView = 'attendance';
     let storageRequest = false;
     let cancelStorage = null;
+    let validating = false;
+    let foregroundPending = false;
+    let backgroundVersion = 0;
+    let destroyed = false;
     const recoveryChanges = new Map();
     let recoveryId = 0;
-    const connectionBlocked = () => semesters.connectionUncertain || semesters.connectionUnavailable;
+    const connectionBlocked = () => validating || semesters.connectionUncertain || semesters.connectionUnavailable;
 
-    function retainUnsaved() {
-      if (connectionBlocked()) return;
-      const snapshot = semesters.read();
+    function retainUnsaved(snapshot = null) {
+      if (!snapshot && connectionBlocked()) return;
+      snapshot ||= semesters.read();
       const draft = timetable?.unsavedDraft();
       const history = attendance?.unsavedAttendance();
       if (!draft && !history) return;
@@ -71,7 +75,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       return [...recoveryChanges.values()];
     }
 
-    function blockUnconfirmedViews(message = 'Confirm your data folder in Settings before viewing attendance or recommendations.', labelText = 'Data folder connection unconfirmed') {
+    function blockUnconfirmedViews(message = semesters.integrityProblem || 'Confirm your data folder in Settings before viewing attendance or recommendations.', labelText = 'Data folder connection unconfirmed', resetSettings = true) {
       for (const name of ['attendance', 'management', 'timetable']) {
         const view = document.querySelector(`#${name}-view`);
         const label = view.querySelector('.active-semester-label');
@@ -82,11 +86,18 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           content.querySelector('[data-connection-message]').textContent = message;
         }
       }
-      settings?.reset();
+      if (resetSettings) settings?.reset();
     }
 
+    const removeIntegrityListener = semesters.onIntegrityFailure?.((message, snapshot) => {
+      retainUnsaved(snapshot);
+      timetable?.pause();
+      attendance?.pause();
+      blockUnconfirmedViews(message, 'Dataset integrity problem');
+    });
+
     async function selectStorage({ startTimetable = false, existingOnly = false } = {}) {
-      if (storageRequest) return false;
+      if (storageRequest || validating) return false;
       storageRequest = true;
       const previousTimetable = timetable;
       const previousAttendance = attendance;
@@ -117,11 +128,12 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         if (connectionBlocked()) blockUnconfirmedViews();
         throw error;
       } finally {
+        storageRequest = false;
+        cancelStorage = null;
+        if (foregroundPending) await onVisibility();
         if (!connectionBlocked() && timetable === previousTimetable) { previousTimetable?.resume(); previousTimetable?.onNavigate(currentView); }
         if (!connectionBlocked() && attendance === previousAttendance) { previousAttendance?.resume(); previousAttendance?.onNavigate(currentView); }
         if (!connectionBlocked()) updateLabels();
-        storageRequest = false;
-        cancelStorage = null;
         backNavigation?.sync();
       }
     }
@@ -187,6 +199,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       mountedId = id;
       updateLabels();
       loading = false;
+      if (foregroundPending) await onVisibility();
       backNavigation?.sync();
     }
 
@@ -195,7 +208,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       restoration,
       onChange: (id, options) => mount(id, options),
       onOpenFolder: () => selectStorage({ existingOnly: true }),
-      isBusy: () => storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
+      isBusy: () => validating || storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
       onReconnect: () => selectStorage(),
       getRecoveryChanges: unsavedChanges,
       onSaveRecovery: async id => {
@@ -219,7 +232,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     backNavigation = setupBackNavigation({
       plugin: backPlugin,
       getCurrentView: () => currentView,
-      isBusy: () => storageRequest || semesters.isBusy() || timetable.isBusy() || attendance.isBusy(),
+      isBusy: () => validating || storageRequest || semesters.isBusy() || timetable.isBusy() || attendance.isBusy(),
       onBusyBack: () => {
         if (storageRequest) { cancelStorage?.(); return; }
         if (connectionBlocked()) { navigation.showView('settings'); return; }
@@ -235,15 +248,47 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       },
     });
     await Promise.all([ready, backNavigation.ready]);
-    const onVisibility = () => {
-      if (document.hidden && !storageRequest && !connectionBlocked()) void timetable.flushDraft().catch(() => {});
-    };
+    async function onVisibility() {
+      if (document.hidden) {
+        backgroundVersion++;
+        if (!storageRequest && !connectionBlocked()) void timetable.flushDraft().catch(() => {});
+        return;
+      }
+      if (connectionBlocked() || !semesters.configured) return;
+      if (storageRequest || loading) { foregroundPending = true; return; }
+      foregroundPending = false;
+      retainUnsaved();
+      validating = true;
+      timetable.pause();
+      attendance.pause();
+      blockUnconfirmedViews('Checking the data folder. Attendance and recommendations are paused until validation finishes.', 'Checking dataset…', false);
+      try {
+        let checkedVersion;
+        do {
+          checkedVersion = backgroundVersion;
+          await semesters.revalidate();
+        } while (!document.hidden && checkedVersion !== backgroundVersion && !destroyed);
+      }
+      catch { /* The integrity listener exposes the problem and recovery options. */ }
+      finally {
+        validating = false;
+        if (!destroyed && !document.hidden && !connectionBlocked()) {
+          timetable.resume();
+          attendance.resume();
+          timetable.onNavigate(currentView);
+          attendance.onNavigate(currentView);
+          updateLabels();
+          settings.refresh();
+        }
+        if (!destroyed) backNavigation.sync();
+      }
+    }
     document.addEventListener('visibilitychange', onVisibility);
     backNavigation.sync();
     status.remove();
     return { semesters, selectStorage, navigation, get settings() { return settings; }, get timetable() { return timetable; }, get attendance() { return attendance; },
       recoveryChanges: unsavedChanges,
-      destroy() { attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); } };
+      destroy() { destroyed = true; removeIntegrityListener?.(); attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); } };
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;
     status.setAttribute('role', 'alert');

@@ -211,15 +211,15 @@ public class DatasetStoragePlugin extends Plugin {
         }
         return parent;
     }
-    private void write(Uri uri, byte[] bytes, String path, JSONObject recoveryChecks) throws Exception {
-        // Recovery opens without truncation: a provider can change bytes inside
+    private void write(Uri uri, byte[] bytes, String path, JSONObject recoveryChecks, boolean recovery) throws Exception {
+        // Checked writes open without truncation: a provider can change bytes inside
         // openFileDescriptor, after all path-based checks have passed.
         try (ParcelFileDescriptor descriptor = getContext().getContentResolver().openFileDescriptor(uri, recoveryChecks == null ? "rwt" : "rw")) {
             if (descriptor == null || !OsConstants.S_ISREG(Os.fstat(descriptor.getFileDescriptor()).st_mode)) {
                 throw new IOException("This provider cannot provide durable local file storage. Select a local shared folder.");
             }
             if (recoveryChecks != null) {
-                verifyRecoveryChecks(recoveryChecks);
+                if (recovery) verifyRecoveryChecks(recoveryChecks);
                 java.io.ByteArrayOutputStream observed = new java.io.ByteArrayOutputStream();
                 byte[] buffer = new byte[8192];
                 int length;
@@ -284,14 +284,17 @@ public class DatasetStoragePlugin extends Plugin {
             }
             JSONObject checks = call.getObject("checks", new JSObject());
             boolean recovery = Boolean.TRUE.equals(call.getBoolean("recovery", false));
+            boolean inventory = Boolean.TRUE.equals(call.getBoolean("inventory", false));
+            JSONObject inventoryChecks = inventory ? new JSONObject(checks.toString()) : null;
             JSONObject recoveryChecks = recovery ? new JSONObject(checks.toString()) : null;
             if (recovery) verifyRecoveryChecks(recoveryChecks);
+            else if (inventory) verifyRecoveryChecks(inventoryChecks);
             else for (Iterator<String> keys = checks.keys(); keys.hasNext();) {
                 String path = keys.next();
                 Uri uri = document(path, false);
                 String actual = uri == null ? null : textOrCorrupt(readBytes(uri));
                 String expected = checks.isNull(path) ? null : checks.getString(path);
-                if (!Objects.equals(actual, expected)) throw new IOException("Storage files changed outside Bunkish. Reconnect before saving.");
+                if (!Objects.equals(actual, expected)) throw new RecoveryConflictException(path);
             }
             JSONObject writes = call.getObject("writes", new JSObject());
             List<String> paths = new ArrayList<>();
@@ -303,17 +306,24 @@ public class DatasetStoragePlugin extends Plugin {
             for (int index = 0; index < removes.length(); index++) {
                 String path = removes.getString(index);
                 if (recovery) verifyRecoveryChecks(recoveryChecks);
+                if (inventory) documents.clear();
                 Uri uri = document(path, false);
+                if (inventory && (!inventoryChecks.has(path) || !Objects.equals(uri == null ? null : textOrCorrupt(readBytes(uri)),
+                    inventoryChecks.isNull(path) ? null : inventoryChecks.getString(path)))) throw new RecoveryConflictException(path);
                 // SAF deletion is also unconditional. An external write after
                 // this check cannot be excluded, including final journal cleanup.
                 if (uri != null && !DocumentsContract.deleteDocument(getContext().getContentResolver(), uri)) throw new IOException("Could not remove " + path);
                 documents.remove(path);
+                if (inventory) inventoryChecks.put(path, JSONObject.NULL);
                 if (recovery) { recoveryChecks.put(path, JSONObject.NULL); verifyRecoveryChecks(recoveryChecks); }
                 String[] parts = path.split("/");
                 if (parts.length >= 3 && (parts[0].equals("transactions") || parts[0].equals("semesters"))) emptyCandidates.add(parts[0] + "/" + parts[1]);
             }
             for (String path : paths) {
                 String text = writes.getString(path);
+                // Re-enumerate and compare every document before publishing the
+                // manifest. URI caches and provider metadata are not integrity checks.
+                if (inventory && path.equals("manifest.json")) verifyRecoveryChecks(inventoryChecks);
                 if (recovery) {
                     verifyRecoveryChecks(recoveryChecks);
                     if (!recoveryChecks.has(path)) throw new RecoveryConflictException(path);
@@ -323,13 +333,19 @@ public class DatasetStoragePlugin extends Plugin {
                     ? android.util.Base64.decode(text.substring(CORRUPT_PREFIX.length()), android.util.Base64.NO_WRAP)
                     : text.getBytes(StandardCharsets.UTF_8);
                 if (bytes.length > BackupArchive.MAX_FILE_BYTES) throw new IOException("Storage file exceeds the supported size limit.");
+                if (inventory) {
+                    if (!inventoryChecks.has(path)) throw new RecoveryConflictException(path);
+                    documents.clear();
+                }
                 Uri uri = document(path, true);
-                if (recovery && recoveryChecks.isNull(path)) {
+                JSONObject writeChecks = recovery ? recoveryChecks : inventoryChecks;
+                if (writeChecks != null && writeChecks.isNull(path)) {
                     // Creation publishes an empty file before its first write.
                     // Check it just like an existing document.
-                    recoveryChecks.put(path, "");
+                    writeChecks.put(path, "");
                 }
-                write(uri, bytes, path, recoveryChecks);
+                write(uri, bytes, path, writeChecks, recovery);
+                if (inventory) inventoryChecks.put(path, text);
                 if (recovery) { recoveryChecks.put(path, text); verifyRecoveryChecks(recoveryChecks); }
             }
             for (String path : emptyCandidates) pruneEmpty(path);

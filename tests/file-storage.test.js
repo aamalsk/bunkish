@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFileStorage as createRawFileStorage } from '../src/scripts/storage/file-storage.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
-import { parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
+import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 import { newAttendance, captureAttendanceHistory, markClassAttendance, getHistoricalClasses, computeSubjectStats } from '../src/scripts/attendance/model.js';
 import { timetable } from './helpers/storage.js';
 
@@ -27,7 +27,11 @@ function disk(initial = {}) {
     fail(at, tear = false) { count = 0; failAt = at; dead = false; partial = tear; },
     resume() { failAt = Infinity; dead = false; },
     async read() { if (dead) throw new Error('Access revoked'); return structuredClone(files); },
-    async apply({ checks = {}, writes = {}, removes = [] }) {
+    async apply({ checks = {}, writes = {}, removes = [], inventory = false }) {
+      if (inventory && (Object.keys(files).some(path => !Object.hasOwn(checks, path))
+        || Object.entries(checks).some(([path, text]) => (files[path] ?? null) !== text))) {
+        throw Object.assign(new Error('Storage files changed outside Bunkish.'), { code: 'RECOVERY_CONFLICT' });
+      }
       for (const [path, text] of Object.entries(checks)) assert.equal(files[path] ?? null, text, 'conflicting external edit');
       for (const path of removes) { boundary('remove:' + path); delete files[path]; }
       const paths = Object.keys(writes).sort((a, b) => a === 'manifest.json' ? 1 : b === 'manifest.json' ? -1 : a.localeCompare(b));
@@ -194,6 +198,105 @@ test('unchanged domain documents are not rewritten during routine marking', asyn
   assert.ok(!io.events.some(event => event.includes('/timetable.json')));
 });
 
+test('unrelated saves reject external changes to the complete persisted dataset without writing', async t => {
+  const mutations = {
+    'checksum mismatch': (files, path) => { files[path] += ' '; },
+    'same-size checksum mismatch': (files, path) => { files[path] = files[path].replace('Original', 'External'); },
+    'invalid JSON': (files, path) => { files[path] = '{broken'; },
+    'damaged UTF-8': (files, path) => { files[path] = '\u0000bunkish-invalid-utf8:/w=='; },
+    'missing timetable': (files, path) => { delete files[path]; },
+    'missing manifest': files => { delete files['manifest.json']; },
+    'unexpected file': files => { files['unexpected.json'] = '{}'; },
+    'same-count replacement': (files, path) => { files['external.json'] = files[path]; delete files[path]; },
+    'changed manifest': files => { files['manifest.json'] += ' '; },
+    'valid external revision': async files => {
+      const data = await parsePortableFiles(files);
+      data.semesters[0].name = 'External rename';
+      data.revision = crypto.randomUUID();
+      Object.assign(files, await createPortableFiles(data));
+    },
+  };
+  for (const [name, modify] of Object.entries(mutations)) {
+    await t.test(name, async () => {
+      const { io, repository } = await fixture();
+      const id = repository.read().activeId;
+      await modify(io.files, `semesters/${id}/timetable.json`);
+      const changed = structuredClone(io.files);
+      io.events.length = 0;
+      await assert.rejects(repository.rename(id, 'Unrelated rename'), /integrity|changed outside|checksum|missing|invalid/i, name);
+      assert.deepEqual(io.files, changed, name);
+      assert.deepEqual(io.events, [], 'No journal or active file may be written on failed validation');
+      assert.equal(repository.connectionUnavailable, true);
+      assert.throws(() => repository.read(), /unavailable|integrity/i);
+      await assert.rejects(repository.rename(id, 'Retry'));
+      assert.deepEqual(io.files, changed);
+    });
+  }
+});
+
+test('no-op saves also detect stale persisted data without creating a transaction', async () => {
+  const { io, repository } = await fixture();
+  const { id, name } = repository.read().semesters[0];
+  io.files[`semesters/${id}/timetable.json`] += ' ';
+  const changed = structuredClone(io.files);
+  io.events.length = 0;
+  await assert.rejects(repository.rename(id, name), /changed outside/);
+  assert.equal(repository.connectionUnavailable, true);
+  assert.deepEqual(io.files, changed);
+  assert.deepEqual(io.events, []);
+});
+
+test('a failed native inventory read blocks cached data until explicit recovery validates the originals', async () => {
+  const { io, repository, original } = await fixture();
+  const id = repository.read().activeId;
+  const apply = io.apply;
+  io.apply = operation => {
+    if (operation.inventory) throw Object.assign(new Error('Cannot read a dataset document'), { code: 'STORAGE_ERROR' });
+    return apply(operation);
+  };
+  await assert.rejects(repository.rename(id, 'Unconfirmed'), /Cannot read/);
+  assert.equal(repository.connectionUnavailable, true);
+  assert.throws(() => repository.read(), /unavailable/);
+  assert.ok(Object.keys(io.files).some(path => path.startsWith('transactions/')));
+  await repository.recover();
+  assert.equal(repository.connectionUnavailable, false);
+  assert.deepEqual(io.files, original);
+  assert.equal(repository.read().semesters[0].name, 'Semester 1');
+});
+
+test('external edits during staging or domain writes cannot produce a successful outcome or remove recovery material', async t => {
+  for (const boundary of ['before apply', 'after apply']) {
+    for (const mutation of ['modified', 'missing', 'unexpected']) {
+      await t.test(`${boundary}: ${mutation}`, async () => {
+        const { io, repository } = await fixture();
+        const id = repository.read().activeId;
+        const path = `semesters/${id}/timetable.json`;
+        const apply = io.apply;
+        let external;
+        io.apply = async operation => {
+          if (!operation.inventory) return apply(operation);
+          const modify = () => {
+            if (mutation === 'modified') io.files[path] += ' ';
+            if (mutation === 'missing') delete io.files[path];
+            if (mutation === 'unexpected') io.files['external.json'] = '{}';
+            external = structuredClone(io.files);
+          };
+          if (boundary === 'before apply') modify();
+          await apply(operation);
+          if (boundary === 'after apply') modify();
+        };
+        await assert.rejects(repository.rename(id, 'Unrelated rename'), /changed outside/);
+        assert.equal(repository.connectionUnavailable, true);
+        assert.deepEqual(io.files, external);
+        assert.ok(Object.keys(io.files).some(path => path.startsWith('transactions/')));
+        assert.ok(!Object.keys(io.files).some(path => path.endsWith('/outcome.json')));
+        await assert.rejects(createFileStorage(io).recover(), /checksum|missing|unreferenced/i);
+        assert.deepEqual(io.files, external, 'Recovery cannot repair an unrelated external edit');
+      });
+    }
+  }
+});
+
 test('a copied interrupted restoration can recover the complete original dataset without private state', async () => {
   const { original } = await fixture();
   const sourceIO = disk();
@@ -227,9 +330,11 @@ test('a copied interrupted restoration can recover the complete original dataset
 
 test('an externally changed file cannot be silently overwritten or promoted by a backup read', async () => {
   const { io, repository } = await fixture();
+  const id = repository.read().activeId;
   io.files['manifest.json'] += ' ';
   await assert.rejects(repository.exportPortableFiles(), /changed outside/);
-  await assert.rejects(repository.rename(repository.read().activeId, 'Conflict'), /conflicting external edit/);
+  assert.equal(repository.connectionUnavailable, true);
+  await assert.rejects(repository.rename(id, 'Conflict'), /unavailable/);
 });
 
 test('malformed journal originals block recovery and preserve every byte', async () => {
