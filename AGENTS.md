@@ -25,3 +25,15 @@ The current target screen size for development and testing is 444 × 985 pixels.
 - Describe the actual changes, not the eventual goal.
 - Avoid prefixes such as feat:, fix:, and refactor:.
 - Never commit automatically unless explicitly requested.
+
+## Data Storage Architecture
+
+- On Android, the user-selected SAF folder is the sole authoritative persistent data source.
+- Store all permanent user data in logically separated, human-readable JSON files.
+- Copying the entire folder to another device must allow complete data recovery.
+- Private app storage is restricted to caching, permission references, and temporary operations.
+- Never use localStorage, IndexedDB, or private databases as authoritative Android storage.
+- Preserve transaction safety, data integrity, and portability when implementing new features.
+- Never silently discard, overwrite, or reset user data.
+- Any deviation from this architecture requires explicit developer approval.
+- The web platform may use IndexedDB independently.
