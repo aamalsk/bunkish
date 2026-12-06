@@ -8,7 +8,7 @@ import { createDraftAutosave } from '../storage/draft-autosave.js';
 export function setupTimetable(
   root = document,
   storage,
-  { onChange = () => {}, onBeforeSave = async () => {}, onBeforeSetup = async () => true, onBackStateChange = () => {} } = {},
+  { onChange = () => {}, onBeforeSave = async () => {}, onBeforeSetup = async () => true, onBackStateChange = () => {}, retainedDraft = null } = {},
 ) {
   const view = root.querySelector('#timetable-view');
   const content = view.querySelector('[data-timetable-content]');
@@ -21,9 +21,14 @@ export function setupTimetable(
   };
 
   let draftStatus = { dirty: false, saving: false, error: null };
+  let suspended = false;
+  let destroyed = false;
+  let preparingSetup = false;
+  let busyTask = Promise.resolve();
   const autosave = createDraftAutosave(value => storage.writeDraft(value), status => { draftStatus = status; render(); onBackStateChange(); });
 
   function render({ focus = false } = {}) {
+    if (destroyed || suspended) return;
     const data = state.data;
     let html;
     if (state.stage === 'subjects') html = renderSubjects(data);
@@ -91,10 +96,12 @@ export function setupTimetable(
   async function startSetup() {
     if (state.busy) return;
     state.busy = true;
+    preparingSetup = true;
     render();
     try {
       if (await onBeforeSetup() === false) return;
     } finally {
+      preparingSetup = false;
       state.busy = false;
       render();
     }
@@ -237,8 +244,8 @@ export function setupTimetable(
 
   content.addEventListener('click', async event => {
     const button = event.target.closest('button[data-action]');
-    if (!button || state.busy) return;
-    try { await action(button.dataset.action, button); } catch (error) { reportError(error); }
+    if (!button || state.busy || suspended || destroyed) return;
+    try { busyTask = action(button.dataset.action, button); await busyTask; } catch (error) { reportError(error); }
   });
   dialog.addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
   dialog.addEventListener('close', () => { onBackStateChange(); });
@@ -250,11 +257,12 @@ export function setupTimetable(
   });
   dialogContent.addEventListener('click', async event => {
     const button = event.target.closest('[data-modal-action]');
-    if (!button) return;
-    try { await modalAction(button.dataset.modalAction, button); } catch (error) { reportError(error); }
+    if (!button || state.busy || suspended || destroyed) return;
+    try { busyTask = modalAction(button.dataset.modalAction, button); await busyTask; } catch (error) { reportError(error); }
   });
   dialogContent.addEventListener('submit', event => {
     event.preventDefault();
+    if (state.busy || suspended || destroyed) return;
     const form = event.target;
     try {
       const fields = new root.defaultView.FormData(form);
@@ -298,7 +306,7 @@ export function setupTimetable(
 
     // Restore edits even when native access is unavailable or a saved file is damaged.
     try {
-      const savedDraft = storage.readDraft();
+      const savedDraft = retainedDraft || storage.readDraft();
       if (savedDraft) {
         state.data = savedDraft.data;
         state.baseSavedAt = savedDraft.baseSavedAt ?? null;
@@ -307,6 +315,7 @@ export function setupTimetable(
         state.initializedSchedule = Boolean(savedDraft.initializedSchedule);
         state.conflict = (state.saved?.savedAt || null) !== state.baseSavedAt;
         state.message += `${state.message ? ' ' : ''}Your unfinished draft has been restored.`;
+        if (retainedDraft) autosave.schedule(retainedDraft);
       }
     } catch {
       state.message += `${state.message ? ' ' : ''}An unreadable draft was left untouched.`;
@@ -320,14 +329,29 @@ export function setupTimetable(
 
   return {
     ready,
-    async startSetup() {
+    async startSetup({ onlyIfEmpty = false } = {}) {
       await ready;
-      if (state.busy || state.saved) return;
+      if (state.busy || state.saved || suspended || destroyed) return;
+      if (onlyIfEmpty && state.data) return;
       try { await startSetup(); } catch (error) { reportError(error); }
     },
     isBusy() { return state.busy || autosave.dirty || autosave.saving; },
     flushDraft: () => autosave.flush(),
+    unsavedDraft() {
+      if (!autosave.dirty || !state.data) return null;
+      return clone({ data: state.data, stage: ['subjects', 'schedule', 'review'].includes(state.stage) ? state.stage : 'subjects', day: state.day,
+        initializedSchedule: state.initializedSchedule, baseSavedAt: state.baseSavedAt });
+    },
+    async suspend({ preserveOnFailure = false } = {}) {
+      suspended = true;
+      if (state.busy && !preparingSetup) await busyTask.catch(() => {});
+      try { await autosave.flush(); }
+      catch (error) { if (!preserveOnFailure) throw error; }
+    },
+    resume() { suspended = false; render(); },
+    destroy() { destroyed = true; suspended = true; autosave.dispose(); if (dialog.open) dialog.close(); },
     handleBack() {
+      if (suspended || destroyed) return false;
       if (dialog.open) {
         if (!state.busy) {
           dialog.close();
@@ -345,6 +369,7 @@ export function setupTimetable(
       return state.saved;
     },
     onNavigate(name) {
+      if (suspended || destroyed) return;
       if (state.active === 'timetable' && name !== 'timetable') void autosave.flush().catch(reportError);
       state.active = name;
       if (name !== 'timetable' && dialog.open) {

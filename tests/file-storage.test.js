@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFileStorage } from '../src/scripts/storage/file-storage.js';
+import { createFileStorage as createRawFileStorage } from '../src/scripts/storage/file-storage.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import { parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 import { newAttendance, captureAttendanceHistory, markClassAttendance } from '../src/scripts/attendance/model.js';
 import { timetable } from './helpers/storage.js';
+
+// The external destination is independent of fault-injected dataset writes.
+function createFileStorage(io) {
+  return { ...createRawFileStorage(io), async backup() { return { verified: true }; } };
+}
 
 function disk(initial = {}) {
   const files = structuredClone(initial);
@@ -146,13 +151,13 @@ test('a copied interrupted restoration can recover the complete original dataset
   const probe = disk(original);
   const probing = createSemesterStorage({ backend: createFileStorage(probe) });
   await probing.prepare();
-  await probing.restorePortableFiles(replacement);
+  await probing.restorePortableFiles(replacement, { confirmed: true });
   for (let at = 1; at <= probe.events.length; at++) {
     const io = disk(original);
     const store = createSemesterStorage({ backend: createFileStorage(io) });
     await store.prepare();
     io.fail(at);
-    await store.restorePortableFiles(replacement).catch(() => {});
+    await store.restorePortableFiles(replacement, { confirmed: true }).catch(() => {});
     // Transfer all shared files to a different device, with no reference/cache retained.
     const copy = disk(io.files);
     await createFileStorage(copy).recover();
@@ -208,20 +213,20 @@ test('a failed restore preserves a corrupt original byte-for-byte and permits a 
   const probe = disk(corrupt);
   const probing = createSemesterStorage({ backend: createFileStorage(probe) });
   await probing.prepare().catch(() => {});
-  await probing.restorePortableFiles(valid);
+  await probing.restorePortableFiles(valid, { confirmed: true });
   for (let at = 1; at <= probe.events.length; at++) {
     const io = disk(corrupt);
     const store = createSemesterStorage({ backend: createFileStorage(io) });
     await assert.rejects(store.prepare());
     io.fail(at);
-    await store.restorePortableFiles(valid).catch(() => {});
+    await store.restorePortableFiles(valid, { confirmed: true }).catch(() => {});
     const copy = disk(io.files);
     await createFileStorage(copy).recover();
     if (copy.files['manifest.json'] === corrupt['manifest.json']) assert.deepEqual(copy.files, corrupt);
     else await parsePortableFiles(copy.files);
     const retry = createSemesterStorage({ backend: createFileStorage(copy) });
     await retry.prepare().catch(() => {});
-    await retry.restorePortableFiles(valid);
+    await retry.restorePortableFiles(valid, { confirmed: true });
     await parsePortableFiles(copy.files);
   }
 });

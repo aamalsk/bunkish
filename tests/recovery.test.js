@@ -129,3 +129,57 @@ test('a cancelled folder picker keeps setup blocked', async () => {
   assert.equal(app.opened, false);
   assert.equal(app.view.hidden, true);
 });
+
+test('failed candidate selection in an in-app prompt never enables active-folder recovery actions', async () => {
+  const storage = await memoryRepository();
+  let recoveries = 0;
+  storage.connect = async () => { throw new Error('Folder B is corrupt; Folder A remains connected'); };
+  storage.recover = async () => { recoveries++; };
+  const before = storage.read();
+  const app = await screen(storage, { prompt: true, cancellable: true });
+  await app.click('Select storage folder');
+  const panel = app.shell.children.at(-1);
+  for (const text of ['Retry folder access', 'Recover interrupted operation', 'Restore from folder or ZIP file']) {
+    const action = panel.children.find(child => child.textContent === text);
+    assert.ok(!action || action.hidden, `${text} must not target Folder A after B failed`);
+  }
+  await app.click('Not now');
+  await app.ready;
+  assert.equal(recoveries, 0);
+  assert.deepEqual(storage.read(), before);
+});
+
+test('failed connected-folder retry and recovery preserve mounted data and block writes until reconnection', async () => {
+  for (const method of ['reload', 'recover']) {
+    const backend = memoryBackend();
+    backend.recover = async () => {};
+    const storage = createSemesterStorage({ backend });
+    await storage.prepare();
+    const before = storage.read();
+    const load = backend.load;
+    backend.load = async () => { throw new Error('Connected folder unavailable'); };
+    await assert.rejects(storage[method](), /unavailable/);
+    assert.throws(() => storage.read(), /unavailable/);
+    assert.equal(storage.connectionUnavailable, true);
+    await assert.rejects(storage.rename(before.activeId, 'Wrong'), /unavailable/);
+    backend.load = load;
+    await storage.reload();
+    assert.deepEqual(storage.read(), before);
+  }
+});
+
+test('hidden recovery handlers cannot act on the old dataset after any candidate selection attempt', async () => {
+  const storage = await memoryRepository();
+  let calls = 0;
+  storage.connect = async () => { throw new Error('Invalid B'); };
+  storage.reload = storage.recover = async () => { calls++; };
+  const app = await screen(storage, { prompt: true, cancellable: true });
+  await app.click('Recovery for connected folder');
+  await app.click('Select storage folder');
+  await app.click('Recover interrupted operation');
+  await app.click('Retry folder access');
+  assert.equal(calls, 0);
+  await app.click('Not now');
+  await app.ready;
+  assert.ok(storage.read().semesters.length);
+});

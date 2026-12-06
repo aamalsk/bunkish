@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider android:name="com.bunkish.app.SwitchingDocumentsProvider"
+            android:authorities="com.bunkish.app.test.switching"
+            android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS" />
+        <provider android:name="com.bunkish.app.SwitchingDocumentsProvider$Other"
+            android:authorities="com.bunkish.app.test.switching.other"
+            android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS" />
+    </application>
+</manifest>

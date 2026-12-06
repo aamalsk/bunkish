@@ -1,0 +1,336 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { fixture } from './helpers/android-device.js';
+import { appDom } from './helpers/app-dom.js';
+import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
+import { newAttendance, addDaysIso, localDateIso } from '../src/scripts/attendance/model.js';
+
+register(new URL('./helpers/raw-loader.js', import.meta.url));
+const { startApp } = await import('../src/scripts/app.js');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+async function until(condition) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (condition()) return;
+    await tick();
+  }
+  throw new Error('App transition did not complete');
+}
+const settings = '[data-view="settings"]';
+
+async function boot(t, setup = async () => {}) {
+  const fixtureData = await fixture();
+  await setup(fixtureData);
+  const dom = await appDom();
+  const app = await startApp({ ...dom, storage: fixtureData.store });
+  assert.ok(app, 'App startup completes');
+  t.after(() => app.destroy());
+  await app.attendance.flushHistory();
+  await app.timetable.flushDraft();
+  return { ...fixtureData, ...dom, app };
+}
+
+test('actual app startup and Settings opening replace every controller and preserve the old folder', async t => {
+  const { app, disk, click, root } = await boot(t);
+  const original = structuredClone(disk.folders.A);
+  const old = app.timetable;
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(disk.reference, 'B');
+  assert.notEqual(app.timetable, old);
+  assert.match(root.querySelector('[data-settings-content]').innerHTML, /Data folder opened/);
+  assert.match(root.querySelector('[data-timetable-content]').innerHTML, /unfinished draft has been restored/);
+  assert.deepEqual(disk.folders.A, original);
+});
+
+test('failed history and draft writes cannot lock the actual Settings picker; unsaved work stays isolated and exportable', async t => {
+  const { app, disk, click, root } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  disk.hooks.apply = name => { if (name === 'A') throw new Error('SAF permission revoked'); };
+  await assert.rejects(app.timetable.flushDraft(), /revoked/);
+  // Simulate access loss for reads as well, so a pre-switch snapshot would fail.
+  disk.hooks.read = name => { if (name === 'A') throw new Error('SAF permission revoked'); };
+  const original = structuredClone(disk.folders.A);
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(disk.reference, 'B');
+  assert.deepEqual(disk.folders.A, original);
+  assert.equal(app.recoveryChanges().length, 1);
+  assert.match(app.recoveryChanges()[0].name, /^A · /);
+  assert.match(root.querySelector('[data-settings-content]').innerHTML, /kept only while Bunkish stays open/);
+  const unsaved = structuredClone(app.recoveryChanges()[0].data);
+  disk.backupResult = { cancelled: true };
+  await click('[data-settings-action="save-recovery"]');
+  assert.equal(app.recoveryChanges().length, 1);
+  disk.backupResult = { verified: false };
+  await click('[data-settings-action="save-recovery"]');
+  assert.equal(app.recoveryChanges().length, 1);
+  delete disk.backupResult;
+  await click('[data-settings-action="save-recovery"]');
+  assert.equal(app.recoveryChanges().length, 0);
+  assert.equal(disk.backups.at(-1).name, 'B');
+  assert.equal(JSON.parse(disk.backups.at(-1).files['semesters/index.json']).semesters[0].name, unsaved.semesters[0].name);
+  assert.deepEqual(disk.folders.A, original);
+});
+
+test('Reconnect reports success; a failed target exposes no old-folder recovery and cancelling leaves Settings usable', async t => {
+  const { app, disk, click, root } = await boot(t);
+  await click(settings);
+  const opening = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  const panel = root.querySelector('.storage-setup');
+  const select = panel.querySelectorAll('button').find(button => button.textContent === 'Select storage folder');
+  disk.folders.B = { 'manifest.json': '{bad' };
+  const original = structuredClone(disk.folders.A);
+  await select.emit('click');
+  const actions = panel.querySelectorAll('button').filter(button => !button.hidden).map(button => button.textContent);
+  assert.deepEqual(actions, ['Select storage folder', 'Not now']);
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Not now').emit('click');
+  await opening;
+  assert.deepEqual(disk.folders.A, original);
+  assert.equal(app.semesters.read().settings.theme, 'dark');
+  disk.next = 'A';
+  const reconnecting = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  await root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+  await reconnecting;
+  assert.match(root.querySelector('[data-settings-content]').innerHTML, /Data folder opened/);
+});
+
+test('uncertain native activation hides old attendance, recommendations and dataset actions until re-selection', async t => {
+  const { app, disk, plugin, click, root } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  disk.hooks.apply = name => { if (name === 'A') throw new Error('Unmounted'); };
+  await assert.rejects(app.timetable.flushDraft());
+  disk.hooks.afterAccept = () => {
+    plugin.status = async () => { throw new Error('Bridge disconnected'); };
+    throw new Error('Lost activation reply');
+  };
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(app.semesters.connectionUncertain, true);
+  assert.throws(() => app.semesters.read(), /Confirm/);
+  await assert.rejects(app.timetable.flushDraft());
+  assert.match(root.querySelector('[data-timetable-content]').textContent, /Confirm your data folder/);
+  await click('[data-view="attendance"]');
+  const html = root.querySelector('[data-attendance-content]').innerHTML;
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Confirm your data folder/);
+  assert.doesNotMatch(html, /safe-badge|class-row|percentage|can bunk/i);
+  await click(settings);
+  assert.doesNotMatch(root.querySelector('[data-settings-content]').innerHTML, /data-settings-action="(?:backup|restore|semesters)"/);
+  delete disk.hooks.afterAccept;
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(app.semesters.connectionUncertain, false);
+  assert.equal(app.semesters.read().settings.theme, 'light');
+});
+
+test('Preview Add Timetable opens an existing schedule/review draft without rewinding it', async t => {
+  for (const stage of ['schedule', 'review']) {
+    const { app, disk, click, root } = await boot(t, async ({ disk, store }) => {
+      const data = store.read();
+      data.semesters[0].timetable = null;
+      data.semesters[0].attendance = null;
+      data.semesters[0].draft = { ...JSON.parse(disk.folders.B[`semesters/${data.activeId}/draft.json`]), stage };
+      disk.folders.B = await createPortableFiles(data);
+      disk.reference = null;
+    });
+    assert.equal(app.semesters.configured, false);
+    const opening = click('[data-action="open-timetable"]');
+    await until(() => root.querySelector('.storage-setup'));
+    await root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+    await opening;
+    await until(() => app.semesters.configured);
+    // Add Timetable's event delegates asynchronously to the mounted controller.
+    await app.timetable.ready;
+    await tick();
+    await app.timetable.flushDraft();
+    const id = app.semesters.read().activeId;
+    assert.equal(JSON.parse(disk.folders.B[`semesters/${id}/draft.json`]).stage, stage);
+    assert.match(root.querySelector('[data-timetable-content]').innerHTML, /unfinished draft has been restored/);
+    app.destroy();
+  }
+});
+
+test('failed manual attendance edits survive the history queue failure and cannot leak into the next folder', async t => {
+  const { app, disk, click, root } = await boot(t, async ({ store }) => {
+    const saved = store.read().semesters[0].timetable;
+    saved.savedAt = addDaysIso(localDateIso(), -21) + 'T00:00:00.000Z';
+    await store.stores(store.read().activeId).timetable.save(saved);
+    await store.stores(store.read().activeId).attendance.save(newAttendance(addDaysIso(localDateIso(), -14)));
+  });
+  await click('[data-view="management"]');
+  const inspect = root.querySelector('[data-history-action="inspect"]');
+  assert.ok(inspect);
+  const { date, id } = inspect.dataset;
+  await inspect.emit('click');
+  disk.hooks.apply = name => { if (name === 'A') throw new Error('Unmounted'); };
+  const original = structuredClone(disk.folders.A);
+  await click('[data-modal-action="mark-absent"]');
+  assert.match(root.querySelector('#management-view').querySelector('[data-dialog-error]').textContent, /Unmounted/);
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(disk.reference, 'B');
+  const changes = app.recoveryChanges();
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].data.semesters[0].attendance.records[date][id], 'absent');
+  assert.deepEqual(disk.folders.A, original);
+  assert.equal(app.semesters.read().semesters[0].attendance.records[date]?.[id], undefined);
+});
+
+test('returning to an unchanged original folder retries retained work only there', async t => {
+  const { app, disk, click } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  disk.hooks.apply = name => { if (name === 'A') throw new Error('Unmounted'); };
+  await assert.rejects(app.timetable.flushDraft());
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  await app.attendance.flushHistory();
+  const other = structuredClone(disk.folders.B);
+  delete disk.hooks.apply;
+  disk.next = 'A';
+  await click('[data-settings-action="open-folder"]');
+  await app.timetable.flushDraft();
+  assert.equal(app.semesters.read().semesters[0].draft.stage, 'schedule');
+  assert.equal(app.recoveryChanges().length, 0);
+  assert.deepEqual(disk.folders.B, other);
+});
+
+test('external revisions prevent retained edits from overwriting the reconnected folder', async t => {
+  const { app, disk, click } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  disk.hooks.apply = name => { if (name === 'A') throw new Error('External changes'); };
+  await assert.rejects(app.timetable.flushDraft());
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  const external = await parsePortableFiles(disk.folders.A);
+  external.revision = crypto.randomUUID();
+  external.semesters[0].timetable.subjects[0].name = 'Edited outside Bunkish';
+  disk.folders.A = await createPortableFiles(external);
+  const changed = structuredClone(disk.folders.A);
+  delete disk.hooks.apply;
+  disk.next = 'A';
+  await click('[data-settings-action="open-folder"]');
+  await app.timetable.flushDraft();
+  await app.attendance.flushHistory();
+  assert.equal(app.timetable.getSaved().subjects[0].name, 'Edited outside Bunkish');
+  assert.equal(app.recoveryChanges().length, 1);
+  assert.deepEqual(disk.folders.A, changed);
+});
+
+test('failed connected-folder retries can be cancelled without rendering stale recommendations or crashing Settings', async t => {
+  const { app, disk, click, root } = await boot(t);
+  await click(settings);
+  const opening = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  const panel = root.querySelector('.storage-setup');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Recovery for connected folder').emit('click');
+  disk.hooks.read = name => { if (name === 'A') throw new Error('Removed device'); };
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Retry folder access').emit('click');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Not now').emit('click');
+  await opening;
+  assert.equal(app.semesters.connectionUnavailable, true);
+  assert.match(root.querySelector('[data-settings-content]').innerHTML, /Confirm your data folder/);
+  await click('[data-view="attendance"]');
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(disk.reference, 'B');
+  assert.equal(app.semesters.connectionUnavailable, false);
+});
+
+test('cancelling a reconnect panel after uncertain activation never brings old recommendations back', async t => {
+  const { app, disk, plugin, click, root } = await boot(t);
+  await click(settings);
+  const opening = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  disk.hooks.afterAccept = () => {
+    plugin.status = async () => { throw new Error('No status'); };
+    throw new Error('No reply');
+  };
+  const panel = root.querySelector('.storage-setup');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Not now').emit('click');
+  await opening;
+  await click('[data-view="attendance"]');
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Confirm your data folder/);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
+  assert.throws(() => app.semesters.read(), /Confirm/);
+});
+
+test('existing-folder opening rejects empty targets; explicit setup initializes only that empty folder', async t => {
+  const { app, disk, click, root } = await boot(t, async ({ disk }) => { disk.folders.B = {}; });
+  const original = structuredClone(disk.folders.A);
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(disk.reference, 'A');
+  assert.deepEqual(disk.folders.B, {});
+  const opening = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  await root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+  await opening;
+  assert.equal(disk.reference, 'B');
+  assert.ok(disk.folders.B['manifest.json']);
+  assert.equal(app.timetable.getSaved(), null);
+  assert.deepEqual(disk.folders.A, original);
+});
+
+test('actual startup can select a healthy folder while the remembered authoritative folder is revoked', async t => {
+  const { disk, store } = await fixture();
+  const dom = await appDom();
+  const original = structuredClone(disk.folders.A);
+  disk.hooks.read = name => { if (name === 'A') throw new Error('Permission revoked at startup'); };
+  const starting = startApp({ ...dom, storage: store });
+  await until(() => dom.root.querySelector('.storage-setup'));
+  await dom.root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+  const app = await starting;
+  assert.ok(app);
+  t.after(() => app.destroy());
+  assert.equal(app.semesters.read().settings.theme, 'light');
+  assert.equal(disk.reference, 'B');
+  assert.deepEqual(disk.folders.A, original);
+});
+
+test('externally corrupted active JSON cannot prevent Settings opening an independent healthy dataset', async t => {
+  const { app, disk, click } = await boot(t);
+  disk.folders.A['app-settings.json'] += ' ';
+  const changed = structuredClone(disk.folders.A);
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(disk.reference, 'B');
+  assert.equal(app.semesters.read().settings.theme, 'light');
+  assert.deepEqual(disk.folders.A, changed);
+});
+
+test('pending activation cannot display old recommendations while the native reply is outstanding', async t => {
+  const { app, disk, click, root } = await boot(t);
+  let release;
+  let activating = false;
+  disk.hooks.beforeAccept = () => { activating = true; return new Promise(resolve => { release = resolve; }); };
+  await click(settings);
+  const opening = click('[data-settings-action="open-folder"]');
+  await until(() => activating);
+  await click('[data-view="attendance"]');
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /paused until it finishes/);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
+  release();
+  await opening;
+  assert.equal(disk.reference, 'B');
+  assert.equal(app.semesters.read().settings.theme, 'light');
+});
+
+test('an unverifiable opaque-provider target does not reactivate stale data from the revoked old folder', async t => {
+  const { app, disk, click, root } = await boot(t);
+  const before = structuredClone(disk.folders);
+  disk.hooks.beforeAccept = () => { throw Object.assign(new Error('Cannot verify separate folders after permission loss'), { code: 'ACTIVE_FOLDER_UNAVAILABLE' }); };
+  await click(settings);
+  await click('[data-settings-action="open-folder"]');
+  assert.equal(app.semesters.connectionUnavailable, true);
+  assert.throws(() => app.semesters.read(), /unavailable/);
+  await click('[data-view="attendance"]');
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
+  assert.deepEqual(disk.folders, before);
+});

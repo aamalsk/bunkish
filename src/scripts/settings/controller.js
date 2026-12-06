@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from '../timetable/render.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {} } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {}, onOpenFolder = async () => {}, getRecoveryChanges = () => [], onSaveRecovery = async () => {} } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -12,6 +12,11 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   let pendingRestore = null;
 
   function render() {
+    if (semesters.connectionUncertain || semesters.connectionUnavailable) {
+      content.innerHTML = '<h2>Confirm your data folder</h2><p role="alert">The active folder connection could not be confirmed. Attendance recommendations and dataset operations are paused. Open or reconnect a folder to continue.</p><button class="settings-row" data-settings-action="open-folder">Open data folder</button><button class="settings-row" data-settings-action="storage">Reconnect or select storage folder</button>';
+      content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+      return;
+    }
     const data = semesters.read();
     content.innerHTML = `${page === 'semesters' ? `<div class="workflow-heading">
       <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
@@ -30,6 +35,8 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         <span class="settings-option-label">${icon('school')}<span>Semesters</span></span>
       </button><button class="settings-row settings-option" data-settings-action="backup">
         <span class="settings-option-label">${icon('database')}<span>Create backup</span></span>
+      </button><button class="settings-row settings-option" data-settings-action="open-folder">
+        <span class="settings-option-label">${icon('database')}<span>Open data folder</span></span>
       </button><button class="settings-row settings-option" data-settings-action="storage">
         <span class="settings-option-label">${icon('database')}<span>Reconnect or select storage folder</span></span>
       </button><button class="settings-row settings-option" data-settings-action="restore">
@@ -38,6 +45,8 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       ${!semesters.configured ? '<p class="settings-message" role="status">Explore Bunkish freely. Add a timetable to select a storage folder before managing semesters, backups or saved preferences.</p>' : ''}
       ${semesters.warning ? `<p class="settings-message" role="status">${escapeHtml(semesters.warning)}</p>` : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
+    const recoveries = getRecoveryChanges();
+    if (recoveries.length) content.innerHTML += `<p class="settings-message" role="status">Unsaved changes are kept only while Bunkish stays open. Save a recovery backup before closing the app. Reopen the original folder to retry unchanged data; conflicting changes are kept separate.</p>${recoveries.map(item => `<button class="settings-row" data-settings-action="save-recovery" data-id="${item.id}">Save unsaved changes: ${escapeHtml(item.name)}</button>`).join('')}`;
     content.querySelectorAll('button').forEach(button => {
       const needsStorage = ['add', 'options', 'switch', 'backup', 'restore'].includes(button.dataset.settingsAction);
       button.disabled = busy || (!semesters.configured && needsStorage);
@@ -75,6 +84,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     render();
     dialogContent.querySelectorAll('button').forEach(button => { button.disabled = true; });
     try {
+      if (semesters.connectionUncertain) throw new Error('Confirm a data folder before using dataset data.');
       await operation();
       const activeId = semesters.read().activeId;
       try { await onChange(activeId, { force }); }
@@ -106,6 +116,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     if (!button || busy) return;
     const { settingsAction: action, id } = button.dataset;
     try {
+      if (semesters.connectionUncertain && !['storage', 'open-folder'].includes(action)) throw new Error('Confirm a data folder before using dataset data.');
       if (!semesters.configured && ['add', 'options', 'switch', 'backup', 'restore'].includes(action)) {
         throw new Error('Add a timetable and select a storage folder before managing saved data.');
       }
@@ -117,7 +128,14 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       } else if (action === 'back') {
         showMainPage();
       }
-      if (action === 'storage') await onReconnect();
+      if (action === 'storage' || action === 'open-folder') {
+        busy = true;
+        render();
+        try {
+          const connected = await (action === 'open-folder' ? onOpenFolder() : onReconnect());
+          if (connected) message = 'Data folder opened.';
+        } finally { busy = false; render(); }
+      }
       if (action === 'backup') {
         if (isBusy()) throw new Error('Wait for pending saves, or resolve unsaved changes before creating a backup.');
         busy = true;
@@ -128,6 +146,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
           message = result?.cancelled ? 'Backup cancelled.' : 'Backup saved and verified.';
         } finally { busy = false; render(); }
       }
+      if (action === 'save-recovery') {
+        busy = true;
+        render();
+        try { message = await onSaveRecovery(id) ? 'Recovery backup saved and verified.' : 'Recovery backup cancelled. Unsaved changes were kept.'; }
+        finally { busy = false; render(); }
+      }
       if (action === 'add') nameForm();
       if (action === 'restore' && restoration) {
         if (isBusy()) throw new Error('Please wait for the current save or folder selection to finish.');
@@ -137,7 +161,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         try {
           pendingRestore = await restoration.select();
           message = '';
-          if (pendingRestore) open('Replace existing data?', `<p>This validated backup contains ${pendingRestore.semesters} semester(s). It will replace all current semesters, attendance, timetables, drafts, subject settings and application preferences. This cannot be undone.</p><button class="danger-button" data-restore-action="confirm">Replace data</button><button class="outline-button" data-restore-action="cancel">Cancel</button>`);
+          if (pendingRestore) open('Replace existing data?', `<p>This validated backup contains ${pendingRestore.semesters} semester(s). It will replace all current semesters, attendance, timetables, drafts, subject settings and application preferences. First, choose a location outside your data folder to save a verified backup of the current data. Replacement proceeds only after that backup succeeds.</p><button class="danger-button" data-restore-action="confirm">Back up and replace data</button><button class="outline-button" data-restore-action="cancel">Cancel</button>`);
         } finally { busy = false; render(); }
       }
       if (action === 'switch' && id !== semesters.read().activeId) await change(() => semesters.activate(id));
@@ -172,7 +196,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       if (restoreAction === 'cancel') { pendingRestore = null; dialog.close(); }
       if (restoreAction === 'confirm' && pendingRestore) {
         await change(async () => {
-          await pendingRestore.restore();
+          await pendingRestore.restore({ confirmed: true });
           pendingRestore = null;
           message = 'Data restored successfully.';
         }, { force: true });
@@ -201,6 +225,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   return {
     destroy() { pendingRestore = null; },
     refresh: render,
+    reset() { pendingRestore = null; if (dialog.open) dialog.close(); page = 'settings'; message = ''; render(); },
     handleBack() {
       if (dialog.open) {
         if (!busy) {

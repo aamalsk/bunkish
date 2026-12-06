@@ -28,11 +28,13 @@ export function createRestoreManager(semesters, source = createRestoreSource()) 
     async select() {
       if (selecting) throw new Error('The backup picker is already open.');
       selecting = true;
+      const version = semesters.connectionVersion;
       try {
         const selected = await source.select();
         if (!selected || selected.cancelled) return null;
         const files = backupRoot(selected.files);
         await parsePortableFiles(files);
+        if (version !== semesters.connectionVersion) throw new Error('The data folder changed while selecting the backup. Select it again.');
         return await semesters.prepareRestoreFiles(files);
       } catch (error) {
         throw new Error(`Could not restore backup. ${error.message || 'The backup is invalid or corrupted.'} Existing data was not changed.`);

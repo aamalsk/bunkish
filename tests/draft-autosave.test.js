@@ -54,3 +54,16 @@ test('failed discard keeps unsaved changes available for retry', async () => {
   await autosave.flush();
   assert.equal(autosave.dirty, false);
 });
+
+test('disposing an old controller cancels scheduled and queued draft saves', async () => {
+  const writes = [];
+  const autosave = createDraftAutosave(async value => writes.push(value));
+  autosave.schedule('old dataset');
+  const pending = autosave.flush();
+  autosave.dispose();
+  await pending;
+  autosave.schedule('late callback');
+  await autosave.flush();
+  assert.deepEqual(writes, []);
+  assert.equal(autosave.dirty, false);
+});

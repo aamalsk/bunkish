@@ -12,8 +12,8 @@ test('Android selects and accepts one shared dataset without accessing browser p
     let granted = false;
     let accepted = 0;
     const plugin = {
-      async status() { return { configured: granted }; },
-      async selectFolder() { granted = true; return {}; },
+      async status() { return { configured: granted, connection: 'active' }; },
+      async selectFolder() { granted = true; return { connection: 'selected' }; },
       async acceptFolder() { accepted++; },
       async read() { if (!granted) throw Object.assign(new Error('Reconnect'), { code: 'ACCESS_REVOKED' }); return { files: { ...files } }; },
       async apply({ checks = {}, writes = {}, removes = [] }) {

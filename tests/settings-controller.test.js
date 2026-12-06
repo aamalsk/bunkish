@@ -9,7 +9,7 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-async function screen(restoration = null, { onChange = async () => {}, semesters = null } = {}) {
+async function screen(restoration = null, { onChange = async () => {}, onOpenFolder = async () => {}, semesters = null } = {}) {
   semesters ??= await memoryRepository();
   const content = element();
   const dialog = element();
@@ -26,7 +26,7 @@ async function screen(restoration = null, { onChange = async () => {}, semesters
     '[data-close-dialog]': close, h2: title })[selector];
   const controller = setupSettings({ querySelector: () => view, defaultView: {
     FormData: class { constructor(form) { this.form = form; } get() { return this.form.name; } },
-  } }, semesters, { restoration, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
+  } }, semesters, { restoration, onOpenFolder, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
   return {
     ...controller, semesters, content, dialog, body, error, changes,
     setBusy(value) { busy = value; },
@@ -187,4 +187,43 @@ test('preview settings remain browsable while actions requiring storage are bloc
   }
   assert.equal(selections, 0);
   assert.equal(semesters.read().semesters.length, 1);
+});
+
+test('Open data folder delegates pending-save handling and blocks duplicate picker actions', async () => {
+  let complete;
+  let opened = 0;
+  const app = await screen(null, { onOpenFolder: () => {
+    opened++;
+    return new Promise(resolve => { complete = resolve; });
+  } });
+  assert.match(app.content.innerHTML, /Open data folder/);
+  app.setBusy(true); // drafts can be dirty; the app flushes them before selection.
+  const opening = app.click('open-folder');
+  await app.click('open-folder');
+  assert.equal(opened, 1);
+  complete(true);
+  await opening;
+  assert.match(app.content.innerHTML, /Data folder opened/);
+});
+
+test('failed folder opening reports the error and keeps Settings usable', async () => {
+  const app = await screen(null, { onOpenFolder: async () => { throw new Error('Target checksum mismatch'); } });
+  const before = app.semesters.read();
+  await app.click('open-folder');
+  assert.match(app.content.innerHTML, /Target checksum mismatch/);
+  assert.deepEqual(app.semesters.read(), before);
+  await app.click('semesters');
+  assert.match(app.content.innerHTML, /Semester 1/);
+});
+
+test('resetting Settings after opening a folder clears old restore confirmation state', async () => {
+  let restored = 0;
+  const app = await screen({ async select() { return { semesters: 1, restore() { restored++; } }; } });
+  await app.click('restore');
+  assert.equal(app.dialog.open, true);
+  assert.match(app.body.innerHTML, /verified backup/);
+  app.reset();
+  await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
+  assert.equal(app.dialog.open, false);
+  assert.equal(restored, 0);
 });

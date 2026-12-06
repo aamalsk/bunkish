@@ -9,6 +9,8 @@ export function memoryBackend(initial = {}) {
     async load() { return structuredClone(files); },
     async snapshot() { return structuredClone(files); },
     async commit(next) { files = structuredClone(next); return {}; },
+    // Simulate a durable, read-back-verified external backup destination.
+    async backup() { return { verified: true }; },
   };
 }
 export async function memoryRepository(initial = {}) {

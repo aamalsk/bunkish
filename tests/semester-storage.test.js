@@ -67,7 +67,7 @@ test('failed commits preserve committed memory and folder data', async () => {
 test('restoration invalidates old adapters even with identical semester IDs', async () => {
   const store = await populated();
   const stale = store.stores(store.read().activeId);
-  await store.restorePortableFiles(await store.exportPortableFiles());
+  await store.restorePortableFiles(await store.exportPortableFiles(), { confirmed: true });
   await assert.rejects(stale.timetable.save(timetable()), /restored/);
   await assert.rejects(stale.attendance.save(newAttendance()), /restored/);
   await assert.rejects(stale.saveSubjectSettings({}), /restored/);
@@ -111,7 +111,7 @@ test('selecting an existing folder replaces preview with all saved data and inva
   await assert.rejects(stale.timetable.writeDraft({}), /restored or changed/);
 });
 
-test('failed folder selection preserves preview and permits a verified restore into the selected folder', async () => {
+test('failed folder selection preserves preview without retaining the rejected target', async () => {
   const backend = memoryBackend({ 'manifest.json': '{broken' });
   backend.isConfigured = async () => false;
   backend.select = async () => ({});
@@ -122,10 +122,6 @@ test('failed folder selection preserves preview and permits a verified restore i
   assert.deepEqual(store.read(), before);
   assert.equal(store.configured, false);
   assert.deepEqual(await backend.snapshot(), { 'manifest.json': '{broken' });
-  await assert.rejects(store.prepare(), /invalid JSON/);
-  assert.deepEqual(store.read(), before);
   const source = await populated();
-  await store.restorePortableFiles(await source.exportPortableFiles());
-  assert.equal(store.configured, true);
-  assert.deepEqual(store.read().semesters, source.read().semesters);
+  await assert.rejects(store.restorePortableFiles(await source.exportPortableFiles(), { confirmed: true }), /select a storage folder/);
 });

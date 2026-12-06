@@ -169,7 +169,9 @@ test('folder handoff starts setup with fresh adapters and saves drafts only to t
   let connected;
   const preview = screen(semesters.stores(semesters.read().activeId).timetable, {
     async onBeforeSetup() {
+      await preview.suspend();
       await semesters.connect();
+      preview.destroy();
       connected = screen(semesters.stores(semesters.read().activeId).timetable);
       await connected.ready;
       await connected.startSetup();
@@ -186,4 +188,43 @@ test('folder handoff starts setup with fresh adapters and saves drafts only to t
   const files = await backend.snapshot();
   assert.ok(files['manifest.json']);
   assert.ok(files[`semesters/${semesters.read().activeId}/draft.json`]);
+});
+
+test('suspending flushes drafts, cancellation resumes edits, and destroyed controllers ignore old events', async () => {
+  const storage = memoryTimetable();
+  const app = screen(storage);
+  await app.ready;
+  await app.startSetup();
+  await app.suspend();
+  const before = storage.readDraft();
+  assert.ok(before);
+  await app.submit('subject', { name: 'Paused edit', icon: 'chart' });
+  assert.deepEqual(storage.readDraft(), before);
+  app.resume();
+  await app.submit('subject', { name: 'Resumed edit', icon: 'chart' });
+  assert.equal(storage.readDraft().data.subjects[0].name, 'Resumed edit');
+  const saved = storage.readDraft();
+  app.destroy();
+  await app.submit('subject', { name: 'Stale edit', icon: 'chart' });
+  await app.click('subjects-next');
+  await app.flushDraft();
+  assert.deepEqual(storage.readDraft(), saved);
+});
+
+test('Add Timetable folder handoff preserves a restored schedule or review draft stage', async () => {
+  for (const stage of ['schedule', 'review']) {
+    const storage = memoryTimetable();
+    const data = newTimetable();
+    data.subjects = [{ id: 's', name: 'Existing draft', icon: 'chart' }];
+    data.days.Monday = defaultClasses(data.subjects);
+    await storage.writeDraft({ data, stage, day: 'Tuesday', initializedSchedule: true, baseSavedAt: null });
+    const app = screen(storage);
+    await app.ready;
+    const before = storage.readDraft();
+    await app.startSetup({ onlyIfEmpty: true });
+    await app.flushDraft();
+    assert.deepEqual(storage.readDraft(), before);
+    assert.match(app.content.innerHTML, /unfinished draft has been restored/);
+    app.destroy();
+  }
 });

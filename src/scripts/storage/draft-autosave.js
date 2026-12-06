@@ -5,8 +5,10 @@ export function createDraftAutosave(save, onState = () => {}, delay = 350) {
   let saving = false;
   let queue = Promise.resolve();
   let failure = null;
-  function notify() { onState({ dirty: value !== undefined, saving, error: failure }); }
+  let disposed = false;
+  function notify() { if (!disposed) onState({ dirty: value !== undefined, saving, error: failure }); }
   function schedule(candidate) {
+    if (disposed) return;
     value = structuredClone(candidate);
     failure = null;
     clearTimeout(timer);
@@ -17,7 +19,7 @@ export function createDraftAutosave(save, onState = () => {}, delay = 350) {
   function flush() {
     clearTimeout(timer);
     const task = queue.catch(() => {}).then(async () => {
-      if (value === undefined) return;
+      if (disposed || value === undefined) return;
       const candidate = value;
       saving = true;
       notify();
@@ -40,5 +42,5 @@ export function createDraftAutosave(save, onState = () => {}, delay = 350) {
     failure = null;
     notify();
   }
-  return { schedule, flush, discard, get dirty() { return value !== undefined; }, get saving() { return saving; } };
+  return { schedule, flush, discard, dispose() { disposed = true; clearTimeout(timer); value = undefined; }, get dirty() { return value !== undefined; }, get saving() { return saving; } };
 }

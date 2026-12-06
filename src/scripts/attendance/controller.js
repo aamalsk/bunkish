@@ -15,7 +15,7 @@ import { escapeHtml } from '../timetable/render.js';
 export function setupAttendance(
   root = document,
   storage,
-  { onOpenTimetable = () => {}, now = () => new Date(), onBackStateChange = () => {} } = {},
+  { onOpenTimetable = () => {}, now = () => new Date(), onBackStateChange = () => {}, retainedAttendance = null } = {},
 ) {
   const view = root.querySelector('#attendance-view');
   const content = view.querySelector('[data-attendance-content]');
@@ -31,21 +31,27 @@ export function setupAttendance(
   let editingId = null;
   let loaded = false;
   let destroyed = false;
+  let suspended = false;
   let pendingSaves = 0;
   let queue = Promise.resolve();
   let dirty = false;
+  let unsaved = null;
 
   function persist(data) {
+    unsaved = data;
     pendingSaves++;
-    const result = queue.catch(() => {}).then(() => storage.save(data));
+    const result = queue.catch(() => {}).then(async () => {
+      await storage.save(data);
+      if (unsaved === data) unsaved = null;
+    });
     queue = result;
     result.finally(() => { pendingSaves--; }).catch(() => {});
     return result;
   }
 
   function capture() {
-    if (!loaded || destroyed || state.saving) return;
-    const updated = captureAttendanceHistory(state.timetable, state.attendance, now());
+    if (!loaded || destroyed || suspended || state.saving) return;
+    const updated = captureAttendanceHistory(state.timetable, unsaved || state.attendance, now());
     if (JSON.stringify(updated) !== JSON.stringify(state.attendance) || dirty) {
       state.attendance = updated;
       dirty = false;
@@ -79,6 +85,7 @@ export function setupAttendance(
 
   function scheduleRefresh() {
     clearTimer();
+    if (suspended || destroyed) return;
     if (!['attendance', 'management'].includes(state.active) || !state.timetable) return;
     if (typeof root.defaultView?.setTimeout !== 'function') return;
     const current = now();
@@ -90,7 +97,7 @@ export function setupAttendance(
   }
 
   function render(updateHistory = true) {
-    if (destroyed) return;
+    if (destroyed || suspended) return;
     if (updateHistory) capture();
     const notice = state.message
       ? `<p class="timetable-notice" role="status">${escapeHtml(state.message)}</p>`
@@ -127,7 +134,7 @@ export function setupAttendance(
 
   async function markClass(classId, status) {
     const currentNow = now();
-    if (state.saving || destroyed || editingId !== classId || !editingDate) return;
+    if (state.saving || destroyed || suspended || editingId !== classId || !editingDate) return;
     if (!loaded) throw new Error('Attendance could not be loaded. Restart the app before editing.');
     const dateIso = editingDate;
     let base = state.attendance || newAttendance(dateIso);
@@ -145,6 +152,10 @@ export function setupAttendance(
       dialog.close();
       onBackStateChange();
       render();
+    } catch (error) {
+      state.attendance = updated;
+      dirty = true;
+      throw error;
     } finally {
       state.saving = false;
     }
@@ -152,7 +163,7 @@ export function setupAttendance(
 
   content.addEventListener('click', event => {
     const button = event.target.closest('button[data-action]');
-    if (!button) return;
+    if (!button || suspended || destroyed) return;
     const action = button.dataset.action;
     if (action === 'open-timetable') {
       onOpenTimetable();
@@ -166,7 +177,7 @@ export function setupAttendance(
 
   historyContent?.addEventListener('click', event => {
     const button = event.target.closest('button[data-history-action]');
-    if (!button || state.saving) return;
+    if (!button || state.saving || suspended || destroyed) return;
     const { historyAction: action, date, month, id } = button.dataset;
     const dates = attendanceHistoryDates(state.attendance);
     if (action === 'date' && dates.includes(date)) selectedDate = date;
@@ -175,7 +186,7 @@ export function setupAttendance(
     render();
   });
   historyContent?.addEventListener('change', event => {
-    if (!event.target.matches('[data-history-month]')) return;
+    if (suspended || destroyed || !event.target.matches('[data-history-month]')) return;
     selectedDate = attendanceHistoryDates(state.attendance).filter(date => date.startsWith(event.target.value)).at(-1) || selectedDate;
     render();
   });
@@ -208,7 +219,8 @@ export function setupAttendance(
   const ready = (async () => {
     try {
       const result = await storage.read();
-      state.attendance = result.data;
+      state.attendance = retainedAttendance || result.data;
+      dirty = Boolean(retainedAttendance);
       loaded = true;
     } catch (error) {
       state.message = `Could not load saved attendance. ${error.message}`;
@@ -222,12 +234,12 @@ export function setupAttendance(
     isSaving() { return state.saving || pendingSaves > 0; },
     isBusy() { return state.saving || pendingSaves > 0 || dirty; },
     canHandleBack() {
-      if (destroyed) return false;
+      if (destroyed || suspended) return false;
       if (dialog.open) return true;
       return state.active === 'attendance' && !state.timetable && !state.promptDismissed;
     },
     handleBack() {
-      if (destroyed) return false;
+      if (destroyed || suspended) return false;
       if (dialog.open) {
         if (!state.saving) {
           dialog.close();
@@ -243,13 +255,22 @@ export function setupAttendance(
       return false;
     },
     async flushHistory() { capture(); await queue; },
+    unsavedAttendance() { return unsaved || dirty ? structuredClone(unsaved || state.attendance) : null; },
+    async suspend({ preserveOnFailure = false } = {}) {
+      capture(); suspended = true; clearTimer();
+      try { await queue; }
+      catch (error) { dirty = true; if (!preserveOnFailure) throw error; }
+    },
+    resume() { suspended = false; render(false); scheduleRefresh(); },
     setTimetable(timetable) {
+      if (suspended || destroyed) return;
       capture();
       state.timetable = timetable;
       render();
       scheduleRefresh();
     },
     onNavigate(name) {
+      if (suspended || destroyed) return;
       state.active = name;
       if (dialog.open) dialog.close();
       dialog = name === 'management' && historyDialog ? historyDialog : attendanceDialog;

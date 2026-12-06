@@ -34,23 +34,49 @@ import org.json.JSONObject;
 /** Only permission references and temporary ZIPs are private. All dataset writes use SAF. */
 @CapacitorPlugin(name = "DatasetStorage")
 public class DatasetStoragePlugin extends Plugin {
+    private static class ActiveFolderUnavailableException extends IOException {
+        ActiveFolderUnavailableException(String message) { super(message); }
+    }
     private static final String CORRUPT_PREFIX = "\u0000bunkish-invalid-utf8:";
     private Uri candidate;
     private int candidateFlags;
+    private String activeConnection = java.util.UUID.randomUUID().toString();
+    private String candidateConnection;
+    private Uri operationTree;
+    private Uri documentTree;
+    private boolean connectionUncertain;
+    private final java.util.Set<Uri> uncertainFolders = new java.util.HashSet<>();
     private volatile boolean pickerOpen;
     private final Map<String, Uri> documents = new HashMap<>();
 
-    private android.content.SharedPreferences preferences() {
+    protected android.content.SharedPreferences preferences() {
         return getContext().getSharedPreferences("bunkish-folder-access", Activity.MODE_PRIVATE);
     }
+    protected boolean hasFolderPermission(Uri tree) {
+        for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {
+            if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) return true;
+        }
+        return false;
+    }
+    protected void retainFolderPermission(Uri tree, int flags) {
+        getContext().getContentResolver().takePersistableUriPermission(tree, flags);
+    }
+    protected void releaseFolderPermission(Uri tree, int flags) {
+        getContext().getContentResolver().releasePersistableUriPermission(tree, flags);
+    }
+    protected boolean persistFolderReference(String tree) { return preferences().edit().putString("tree", tree).commit(); }
+    protected void dispatch(Runnable work) { getBridge().execute(work); }
+    private String folderIdentity(Uri tree) {
+        String id = DocumentsContract.getTreeDocumentId(tree);
+        if ("com.android.externalstorage.documents".equals(tree.getAuthority())) id = id.toLowerCase(java.util.Locale.ROOT);
+        return tree.getAuthority() + ":" + id;
+    }
     private Uri tree() throws IOException {
-        if (candidate != null) return candidate;
+        if (operationTree != null) return operationTree;
         String value = preferences().getString("tree", null);
         if (value != null) {
             Uri tree = Uri.parse(value);
-            for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {
-                if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) return tree;
-            }
+            if (hasFolderPermission(tree)) return tree;
         }
         throw new SecurityException("Select or reconnect your Bunkish storage folder. No private dataset was created.");
     }
@@ -58,24 +84,47 @@ public class DatasetStoragePlugin extends Plugin {
         Uri tree = tree();
         return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
     }
+    private boolean containsDocument(Uri parent, Uri child) throws Exception {
+        if (!Objects.equals(parent.getAuthority(), child.getAuthority())) return false;
+        String parentId = DocumentsContract.getDocumentId(parent);
+        String childId = DocumentsContract.getDocumentId(child);
+        if ("com.android.externalstorage.documents".equals(parent.getAuthority())) return StorageLocation.containsDocument(parentId, childId);
+        return parentId.equals(childId) || DocumentsContract.isChildDocument(getContext().getContentResolver(), parent, child);
+    }
     private interface Work { JSObject run() throws Exception; }
     @PluginMethod public void status(PluginCall call) {
-        run(call, () -> new JSObject().put("configured", candidate != null || preferences().contains("tree")));
+        run(call, () -> {
+            String saved = preferences().getString("tree", null);
+            return new JSObject().put("configured", saved != null).put("connection", activeConnection)
+                .put("folder", saved == null ? null : folderIdentity(Uri.parse(saved))).put("uncertain", connectionUncertain);
+        });
+    }
+    private void useConnection(PluginCall call) throws IOException {
+        String token = call.getString("connection");
+        operationTree = null;
+        if (candidate != null && candidateConnection.equals(token)) operationTree = candidate;
+        else {
+            if (connectionUncertain) throw new IOException("Confirm a data folder before using dataset data. The saved folder reference could not be confirmed.");
+            if (!activeConnection.equals(token)) throw new IOException("The storage connection changed. Reload before continuing.");
+        }
+        Uri selected = tree();
+        if (!selected.equals(documentTree)) { documents.clear(); documentTree = selected; }
     }
     private void run(PluginCall call, Work work) {
-        getBridge().execute(() -> {
+        dispatch(() -> {
             synchronized (this) {
                 try { JSObject result = work.run(); if (result != null) call.resolve(result); }
                 catch (Exception error) {
                     documents.clear();
                     call.reject(error.getMessage() == null ? "Storage operation failed. Existing data was preserved." : error.getMessage(),
-                        error instanceof SecurityException ? "ACCESS_REVOKED" : "STORAGE_ERROR", error);
-                }
+                        connectionUncertain ? "CONNECTION_UNCERTAIN" : error instanceof ActiveFolderUnavailableException ? "ACTIVE_FOLDER_UNAVAILABLE" : error instanceof SecurityException ? "ACCESS_REVOKED" : "STORAGE_ERROR", error);
+                } finally { operationTree = null; }
             }
         });
     }
     @PluginMethod public void read(PluginCall call) {
         run(call, () -> {
+            useConnection(call);
             documents.clear();
             JSObject files = new JSObject();
             readChildren(root(), "", files, new int[] { 0, 0 });
@@ -189,6 +238,10 @@ public class DatasetStoragePlugin extends Plugin {
     }
     @PluginMethod public void apply(PluginCall call) {
         run(call, () -> {
+            useConnection(call);
+            if (candidate != null && Objects.equals(candidateConnection, call.getString("connection"))) {
+                requireIndependentCandidate(candidate);
+            }
             JSONObject checks = call.getObject("checks", new JSObject());
             for (Iterator<String> keys = checks.keys(); keys.hasNext();) {
                 String path = keys.next();
@@ -243,45 +296,121 @@ public class DatasetStoragePlugin extends Plugin {
         if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
             call.resolve(new JSObject().put("cancelled", true)); return;
         }
-        run(call, () -> {
-            if ("com.android.externalstorage.documents".equals(data.getData().getAuthority())) {
-                StorageLocation.requireSharedDirectory(DocumentsContract.getTreeDocumentId(data.getData()));
-            }
-            int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if (flags != (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) throw new SecurityException("Read and write folder access are required.");
-            if (candidate != null && !candidate.toString().equals(preferences().getString("tree", null))) {
-                try { getContext().getContentResolver().releasePersistableUriPermission(candidate, flags); }
-                catch (SecurityException ignored) { /* Already revoked. */ }
-            }
-            candidate = data.getData();
-            candidateFlags = flags;
-            documents.clear();
-            return new JSObject();
-        });
+        run(call, () -> stageFolder(data.getData(), data.getFlags()));
+    }
+    // A candidate has only temporary authority for validation and explicit setup.
+    // Selecting it never changes the active reference or reads the old tree.
+    JSObject stageFolder(Uri selectedTree, int grantedFlags) throws Exception {
+        if ("com.android.externalstorage.documents".equals(selectedTree.getAuthority())) {
+            StorageLocation.requireSharedDirectory(DocumentsContract.getTreeDocumentId(selectedTree));
+        }
+        int flags = grantedFlags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if (flags != (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) throw new SecurityException("Read and write folder access are required.");
+        if ("com.android.externalstorage.documents".equals(selectedTree.getAuthority())) requireIndependentCandidate(selectedTree);
+        if (candidate != null && !connectionUncertain && !candidate.toString().equals(preferences().getString("tree", null))) {
+            try { releaseFolderPermission(candidate, candidateFlags); }
+            catch (SecurityException ignored) { /* No persisted grant was acquired. */ }
+        }
+        candidate = selectedTree;
+        candidateFlags = flags;
+        documents.clear();
+        candidateConnection = java.util.UUID.randomUUID().toString();
+        return new JSObject().put("connection", candidateConnection).put("folder", folderIdentity(candidate));
+    }
+    private void requireSeparateFolders(Uri previous, Uri selected) throws Exception {
+        if (!Objects.equals(previous.getAuthority(), selected.getAuthority()) || folderIdentity(previous).equals(folderIdentity(selected))) return;
+        Uri previousRoot = DocumentsContract.buildDocumentUriUsingTree(previous, DocumentsContract.getTreeDocumentId(previous));
+        Uri selectedRoot = DocumentsContract.buildDocumentUriUsingTree(selected, DocumentsContract.getTreeDocumentId(selected));
+        if ("com.android.externalstorage.documents".equals(selected.getAuthority())) {
+            if (containsDocument(previousRoot, selectedRoot) || containsDocument(selectedRoot, previousRoot)) throw new IOException("Choose a separate data folder, outside the current Bunkish folder and its parent folders.");
+            return;
+        }
+        // Use the NEW grant to test whether the selected folder contains the old
+        // root. The child uses a plain URI, so it requires no revoked tree grant.
+        Uri previousDocument = DocumentsContract.buildDocumentUri(previous.getAuthority(), DocumentsContract.getTreeDocumentId(previous));
+        if (containsDocument(selectedRoot, previousDocument)) throw new IOException("Choose a separate data folder, outside the current Bunkish folder and its parent folders.");
+        if (!hasFolderPermission(previous)) throw new ActiveFolderUnavailableException("This provider cannot verify separate folders after the previous folder permission was lost. Reconnect that folder first, or select a folder from another provider.");
+        Uri selectedDocument = DocumentsContract.buildDocumentUri(selected.getAuthority(), DocumentsContract.getTreeDocumentId(selected));
+        if (containsDocument(previousRoot, selectedDocument)) throw new IOException("Choose a separate data folder, outside the current Bunkish folder and its parent folders.");
+    }
+    private void requireIndependentCandidate(Uri selected) throws Exception {
+        String previous = preferences().getString("tree", null);
+        if (previous != null) requireSeparateFolders(Uri.parse(previous), selected);
+        // A failed reference write plus failed rollback may leave either URI
+        // durable. Protect both until a new independent reference is confirmed.
+        for (Uri tree : uncertainFolders) requireSeparateFolders(tree, selected);
     }
     @PluginMethod public void acceptFolder(PluginCall call) {
         run(call, () -> {
-            if (candidate != null) {
-                getContext().getContentResolver().takePersistableUriPermission(candidate, candidateFlags);
+            if (candidate == null) throw new IOException("No selected data folder is awaiting activation.");
+            {
+                if (!candidateConnection.equals(call.getString("connection"))) throw new IOException("The selected folder changed.");
+                requireIndependentCandidate(candidate);
+                useConnection(call);
+                documents.clear();
+                JSObject actual = new JSObject();
+                readChildren(root(), "", actual, new int[] { 0, 0 });
+                JSONObject expected = call.getObject("files");
+                if (expected == null || expected.length() != actual.length()) throw new IOException("The selected dataset changed during validation.");
+                for (Iterator<String> keys = actual.keys(); keys.hasNext();) {
+                    String path = keys.next();
+                    if (!Objects.equals(actual.getString(path), expected.optString(path, null))) throw new IOException("The selected dataset changed during validation.");
+                }
+                retainFolderPermission(candidate, candidateFlags);
                 String previous = preferences().getString("tree", null);
-                if (!preferences().edit().putString("tree", candidate.toString()).commit()) throw new IOException("Could not retain the folder reference. Select it again after restarting.");
+                if (!persistFolderReference(candidate.toString())) {
+                    // SharedPreferences changes memory even if disk persistence fails.
+                    // Restore the previous reference before reporting a failed switch.
+                    connectionUncertain = !persistFolderReference(previous);
+                    if (connectionUncertain) {
+                        if (previous != null) uncertainFolders.add(Uri.parse(previous));
+                        uncertainFolders.add(candidate);
+                    }
+                    throw new IOException(connectionUncertain
+                        ? "Confirm a data folder before continuing. The saved folder reference could not be confirmed."
+                        : "Could not retain the folder reference. The previous connection was kept.");
+                }
+                activeConnection = candidateConnection;
+                connectionUncertain = false;
+                uncertainFolders.clear();
                 if (previous != null && !previous.equals(candidate.toString())) {
-                    try { getContext().getContentResolver().releasePersistableUriPermission(Uri.parse(previous),
+                    try { releaseFolderPermission(Uri.parse(previous),
                         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
                     catch (SecurityException ignored) { /* Already revoked. */ }
                 }
                 candidate = null;
+                candidateConnection = null;
+            }
+            return new JSObject();
+        });
+    }
+    @PluginMethod public void discardFolder(PluginCall call) {
+        run(call, () -> {
+            if (candidate != null && Objects.equals(candidateConnection, call.getString("connection"))) {
+                if (!connectionUncertain && !candidate.toString().equals(preferences().getString("tree", null))) {
+                    try { releaseFolderPermission(candidate, candidateFlags); }
+                    catch (SecurityException ignored) { /* No persisted grant was acquired. */ }
+                }
+                candidate = null;
+                candidateConnection = null;
+                documents.clear();
             }
             return new JSObject();
         });
     }
     @PluginMethod public void createBackup(PluginCall call) {
         run(call, () -> {
+            useConnection(call);
             if (pickerOpen) throw new IOException("A storage picker is already open.");
             JSONObject source = call.getObject("files");
             if (source == null) throw new IOException("No validated backup was supplied.");
             Map<String, String> files = new LinkedHashMap<>();
-            for (Iterator<String> keys = source.keys(); keys.hasNext();) { String path = keys.next(); files.put(path, source.getString(path)); }
+            for (Iterator<String> keys = source.keys(); keys.hasNext();) {
+                String path = keys.next();
+                String text = source.getString(path);
+                if (text.startsWith(CORRUPT_PREFIX)) throw new IOException("Damaged UTF-8 cannot be exported as a verified JSON backup. Preserve the folder with a file manager before recovery.");
+                files.put(path, text);
+            }
             File zip = File.createTempFile("bunkish-backup-", ".zip", getContext().getCacheDir());
             try { BackupArchive.writeZip(zip, files); }
             catch (Exception error) { zip.delete(); throw error; }
@@ -307,7 +436,23 @@ public class DatasetStoragePlugin extends Plugin {
             try {
                 Intent data = result.getData();
                 if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) return new JSObject().put("cancelled", true);
+                useConnection(call);
                 Uri destination = data.getData();
+                if (containsDocument(root(), destination)) {
+                    // ACTION_CREATE_DOCUMENT has already created an empty file.
+                    // Remove only that empty ZIP, never a dataset document.
+                    boolean removed = false;
+                    try (Cursor cursor = getContext().getContentResolver().query(destination,
+                        new String[] { DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst() && cursor.getString(0).endsWith(".zip")) {
+                            try (InputStream input = getContext().getContentResolver().openInputStream(destination)) {
+                                if (input != null && input.read() == -1) removed = DocumentsContract.deleteDocument(getContext().getContentResolver(), destination);
+                            }
+                        }
+                    }
+                    if (!removed) throw new IOException("Save the backup outside the active Bunkish data folder. Android may have created an empty ZIP there; remove that new empty file before continuing.");
+                    throw new IOException("Save the backup outside the active Bunkish data folder.");
+                }
                 // Archive has already been reopened and checked before showing the picker.
                 byte[] bytes;
                 try (InputStream input = new java.io.FileInputStream(temporary)) { bytes = BackupArchive.read(input, BackupArchive.MAX_ARCHIVE_BYTES); }
@@ -320,7 +465,7 @@ public class DatasetStoragePlugin extends Plugin {
                 try (InputStream input = getContext().getContentResolver().openInputStream(destination)) {
                     if (!java.util.Arrays.equals(bytes, BackupArchive.read(input, BackupArchive.MAX_ARCHIVE_BYTES))) throw new IOException("Backup destination verification failed.");
                 }
-                return new JSObject();
+                return new JSObject().put("verified", true);
             } finally { temporary.delete(); }
         });
     }

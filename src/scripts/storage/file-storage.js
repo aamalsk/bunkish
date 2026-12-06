@@ -150,6 +150,7 @@ export function createFileStorage(io) {
     return activeFiles(files);
   }
   return { load, commit, recover, async snapshot() {
+    if (blocked) throw new Error('Recover the interrupted operation before creating a backup or switching folders.');
     const snapshot = await io.read();
     if (Object.keys(snapshot).some(path => path.startsWith(PREFIX))) throw new Error('Recover the pending operation before creating a backup.');
     if (files && Object.keys({ ...files, ...snapshot }).some(path => files[path] !== snapshot[path])) throw new Error('Storage files changed outside Bunkish. Reconnect before continuing.');
