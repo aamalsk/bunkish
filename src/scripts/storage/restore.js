@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { readSnapshots } from './portable-snapshots.js';
+import { parsePortableFiles } from './portable-storage.js';
 
 const NativeStorage = registerPlugin('RestoreStorage');
 
@@ -16,7 +16,7 @@ export function createRestoreSource({ platform = Capacitor.getPlatform(), plugin
 function backupRoot(files) {
   if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('The backup could not be read.');
   const paths = Object.keys(files);
-  if (paths.some(path => path === 'manifest.json' || path.startsWith('generations/'))) return files;
+  if (paths.some(path => path === 'manifest.json')) return files;
   const prefix = paths[0]?.split('/')[0] + '/';
   if (!paths.length || paths.some(path => !path.startsWith(prefix))) throw new Error('No Bunkish backup was found. Select its folder or a ZIP containing it.');
   return Object.fromEntries(Object.entries(files).map(([path, value]) => [path.slice(prefix.length), value]));
@@ -31,9 +31,9 @@ export function createRestoreManager(semesters, source = createRestoreSource()) 
       try {
         const selected = await source.select();
         if (!selected || selected.cancelled) return null;
-        const snapshot = await readSnapshots(backupRoot(selected.files));
-        if (!snapshot.data) throw new Error('No complete Bunkish backup was found.');
-        return semesters.prepareRestoreFiles(snapshot.files);
+        const files = backupRoot(selected.files);
+        await parsePortableFiles(files);
+        return await semesters.prepareRestoreFiles(files);
       } catch (error) {
         throw new Error(`Could not restore backup. ${error.message || 'The backup is invalid or corrupted.'} Existing data was not changed.`);
       } finally { selecting = false; }

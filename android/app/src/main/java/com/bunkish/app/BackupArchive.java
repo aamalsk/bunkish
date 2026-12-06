@@ -53,6 +53,23 @@ final class BackupArchive {
         return output.toByteArray();
     }
 
+    static void writeZip(File destination, Map<String, String> files) throws IOException {
+        int total = 0;
+        if (files.size() > MAX_ENTRIES) throw new IOException("Too many backup files.");
+        try (java.util.zip.ZipOutputStream output = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(destination))) {
+            for (Map.Entry<String, String> item : files.entrySet()) {
+                validatePath(item.getKey());
+                byte[] bytes = item.getValue().getBytes(StandardCharsets.UTF_8);
+                total += bytes.length;
+                if (!item.getKey().endsWith(".json") || bytes.length > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("Unsupported or oversized backup.");
+                output.putNextEntry(new ZipEntry(item.getKey()));
+                output.write(bytes);
+                output.closeEntry();
+            }
+        }
+        if (!files.equals(readZip(destination))) throw new IOException("Backup ZIP validation failed.");
+    }
+
     static Map<String, String> readZip(File file) throws IOException {
         if (file.length() > MAX_ARCHIVE_BYTES) throw new IOException("The ZIP file is too large.");
         Map<String, String> files = new LinkedHashMap<>();

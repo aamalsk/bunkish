@@ -12,6 +12,8 @@ export function setupBackNavigation({
   getCurrentView = () => 'attendance',
   showRootView = () => {},
   handlers = {},
+  isBusy = () => false,
+  onBusyBack = () => {},
 } = {}) {
   const android = platform === 'android';
   let lastEnabled = null;
@@ -19,6 +21,7 @@ export function setupBackNavigation({
   let destroyed = false;
 
   function canHandleBack() {
+    if (isBusy()) return true;
     const view = getCurrentView();
     if (view !== 'attendance') return true;
     return Boolean(handlers.attendance?.()?.canHandleBack?.());
@@ -35,6 +38,7 @@ export function setupBackNavigation({
   }
 
   function handleBack() {
+    if (isBusy()) { onBusyBack(); sync(); return true; }
     const view = getCurrentView();
     const controller = handlers[view]?.();
     if (controller?.handleBack?.()) {

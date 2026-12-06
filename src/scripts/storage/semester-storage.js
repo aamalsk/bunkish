@@ -1,223 +1,151 @@
 import { Capacitor } from '@capacitor/core';
 import { newId } from '../timetable/model.js';
-import { createTimetableStorage, createLegacyTimetableReader } from './timetable-storage.js';
-import { createAttendanceStorage } from './attendance-storage.js';
 import { createPortableFiles, parsePortableFiles } from './portable-storage.js';
-import { validateDatabase, SAVED_KEY, PORTABLE_KEY, isObject } from './validation.js';
+import { validateName, validateDatabase } from './validation.js';
+import { createAndroidStorage } from './android-storage.js';
+import { createWebStorage } from './web-storage.js';
 
-const KEY = 'bunkish.semesters.v1';
-const LEGACY_KEYS = [SAVED_KEY, 'bunkish.timetable.draft.v1', 'bunkish.attendance.v1'];
-
-function validateName(value) {
-  const name = String(value ?? '').trim();
-  if (!name || name.length > 80) throw new Error('Use a semester name between 1 and 80 characters.');
-  return name;
-}
-function newSemester(name, legacy = false) {
-  return { id: newId(), name: validateName(name), legacy, values: {}, subjectSettings: {} };
-}
-
-// One atomic Web Storage record is authoritative. Imports only replace it after validation.
-export function createSemesterStorage({ local = globalThis.localStorage,
-  platform = Capacitor.getPlatform(), plugin, onChange = () => {}, recoveryOnly = false } = {}) {
-  const migrations = new Map();
-  function read() {
-    const data = validateDatabase(JSON.parse(local.getItem(KEY)), { contents: false });
-    if (data.storageVersion !== 2 || typeof data.epoch !== 'string' || !Array.isArray(data.nativePending)
-      || data.nativePending.some(id => !data.semesters.some(item => item.id === id))) throw new Error('Invalid local database version.');
-    return data;
-  }
-  function notify(data) {
-    // Notification failures must never turn a committed transaction into a failed save.
-    try { onChange(data); } catch (error) { console.error('Storage notification failed', error); }
-  }
-  function write(data, { expected = local.getItem(KEY), notifyChange = true } = {}) {
-    validateDatabase(data, { contents: false });
-    data.revision = newId();
-    const json = JSON.stringify(data);
-    validateDatabase(JSON.parse(json), { contents: false });
-    if (local.getItem(KEY) !== expected) throw new Error('Data changed during this operation. Try again.');
-    // setItem is the sole commit point. No fallible work follows it.
-    local.setItem(KEY, json);
-    if (notifyChange) notify(data);
-  }
-  function find(data, id) {
-    const semester = data.semesters.find(item => item.id === id);
-    if (!semester) throw new Error('This semester no longer exists.');
-    return semester;
-  }
-  function initialize() {
-    const raw = local.getItem(KEY);
-    let data;
-    let existingNativeSource = Boolean(raw);
-    if (raw) {
-      data = validateDatabase(JSON.parse(raw), { contents: false });
-      if (data.storageVersion === 2) { read(); return; }
-      if (data.storageVersion !== undefined) throw new Error('Unsupported local database version.');
-    } else {
-      const semester = newSemester('Semester 1', true);
-      for (const key of LEGACY_KEYS) {
-        const value = local.getItem(key);
-        if (value !== null) semester.values[key] = value;
-      }
-      data = { schemaVersion: 1, activeId: semester.id, semesters: [semester] };
-      existingNativeSource = Object.keys(semester.values).length > 0;
-    }
-    data.storageVersion = 2;
-    data.epoch = newId();
-    data.datasetId = newId();
-    data.nativePending = platform === 'android' ? data.semesters.map(item => item.id) : [];
-    data.nativeRequired = existingNativeSource ? [...data.nativePending] : [];
-    write(data, { expected: raw, notifyChange: false });
-    // Sources are retained: an interrupted migration can always be retried.
-  }
-  if (!recoveryOnly) initialize();
-
-  function migrate(id, select = false) {
-    if (!read().nativePending.includes(id)) return Promise.resolve({ connected: true });
-    if (migrations.has(id)) return migrations.get(id);
-    const task = (async () => {
-      const sourceEpoch = read().epoch;
-      const source = find(read(), id);
-      const reader = createLegacyTimetableReader({ semesterId: source.legacy ? null : id, plugin });
-      const result = await (select ? reader.connect() : reader.read());
-      if (!result.connected && (result.needsAccess !== false || select || read().nativeRequired?.includes(id))) return { connected: false, needsAccess: true };
-      const data = read();
-      // A restore/deletion while the native read was in flight must not import into the replacement.
-      if (data.epoch !== sourceEpoch || !data.nativePending.includes(id)) return { connected: true };
-      const semester = find(data, id);
-      if (result.data) semester.values[SAVED_KEY] = JSON.stringify(result.data);
-      else if (semester.values[SAVED_KEY] === undefined && semester.values[PORTABLE_KEY] !== undefined) {
-        semester.values[SAVED_KEY] = semester.values[PORTABLE_KEY];
-      }
-      // If no native file exists, a valid old local timetable is the only source.
-      delete semester.values[PORTABLE_KEY];
-      validateDatabase({ ...data, semesters: [semester], activeId: id });
-      data.nativePending = data.nativePending.filter(item => item !== id);
-      data.nativeRequired = (data.nativeRequired || []).filter(item => item !== id);
-      write(data);
-      return { connected: true, recovered: result.recovered };
-    })();
-    migrations.set(id, task);
-    task.finally(() => migrations.delete(id)).catch(() => {});
+const semester = name => ({ id: newId(), name: validateName(name), timetable: null, attendance: null, draft: null, subjectSettings: {} });
+export function createSemesterStorage({ platform = Capacitor.getPlatform(), backend = platform === 'android' ? createAndroidStorage() : createWebStorage() } = {}) {
+  let data = null;
+  let files = null;
+  let epoch = 0;
+  let pending = 0;
+  let queue = Promise.resolve();
+  let warning = '';
+  function enqueue(operation) {
+    pending++;
+    const task = queue.catch(() => {}).then(operation);
+    queue = task;
+    task.finally(() => { pending--; }).catch(() => {});
     return task;
   }
-  async function prepare() {
-    for (const id of read().nativePending) {
-      if (!(await migrate(id)).connected) throw new Error('Reconnect the old timetable folder to finish migration.');
-    }
+  function read() {
+    if (!data) throw new Error('Connect a valid storage folder before editing.');
+    return structuredClone(data);
   }
-  function scopedLocal(id) {
-    const epoch = read().epoch;
-    function current() {
-      const data = read();
-      if (data.epoch !== epoch) throw new Error('The database was restored. Reload this view before saving.');
-      find(data, id);
-      return data;
-    }
-    return {
-      current,
-      getItem(key) { return find(current(), id).values[key] ?? null; },
-      setItem(key, value) {
-        const data = current();
-        find(data, id).values[key] = value;
-        write(data);
-      },
-      saveTimetable(json) {
-        const data = current();
-        const values = find(data, id).values;
-        values[SAVED_KEY] = json;
-        delete values[PORTABLE_KEY];
-        delete values['bunkish.timetable.draft.v1'];
-        write(data);
-      },
-      removeItem(key) {
-        const data = current();
-        if (find(data, id).values[key] === undefined) return;
-        delete find(data, id).values[key];
-        write(data);
-      },
-    };
+  async function commit(candidate) {
+    validateDatabase(candidate);
+    if (data && JSON.stringify(candidate) === JSON.stringify(data)) return;
+    candidate.revision = newId();
+    const next = await createPortableFiles(candidate, data ? files : {});
+    const result = await backend.commit(next, { originalValid: data !== null || !Object.keys(files || {}).length });
+    files = next;
+    data = candidate;
+    warning = result?.warning || '';
   }
-  function stores(id) {
-    find(read(), id);
-    const scoped = scopedLocal(id);
-    return {
-      timetable: createTimetableStorage({ local: scoped, platform: 'web', migration: {
-        pending: () => read().nativePending.includes(id), run: select => migrate(id, select),
-      } }),
-      attendance: createAttendanceStorage({ local: scoped }),
-      readSubjectSettings() { return structuredClone(find(scoped.current(), id).subjectSettings); },
-      saveSubjectSettings(settings) {
-        if (!isObject(settings)) throw new Error('Invalid subject settings.');
-        const data = scoped.current();
-        find(data, id).subjectSettings = structuredClone(settings);
-        write(data);
-      },
-    };
+  async function load() {
+    data = null;
+    epoch++;
+    files = await backend.load();
+    if (!Object.keys(files).length) {
+      const first = semester('Semester 1');
+      await commit({ datasetId: newId(), revision: newId(), activeId: first.id, settings: {}, semesters: [first] });
+    } else data = await parsePortableFiles(files);
+    await backend.accept?.();
+    return read();
   }
-  function replacement(imported, expected) {
-    if (local.getItem(KEY) !== expected) throw new Error('Data changed while confirmation was open. Cancel and select the backup again.');
-    validateDatabase(imported);
-    const data = structuredClone(imported);
-    for (const semester of data.semesters) {
-      if (semester.values[PORTABLE_KEY] !== undefined) semester.values[SAVED_KEY] = semester.values[PORTABLE_KEY];
-      delete semester.values[PORTABLE_KEY];
-    }
-    data.storageVersion = 2;
-    data.epoch = newId();
-    data.datasetId ??= newId();
-    data.nativePending = [];
-    data.nativeRequired = [];
-    write(data, { expected });
-    return data;
+  function find(candidate, id) {
+    const item = candidate.semesters.find(item => item.id === id);
+    if (!item) throw new Error('This semester no longer exists.');
+    return item;
   }
-  function prepareRestoreFiles(files) {
-    const expected = local.getItem(KEY);
-    const imported = parsePortableFiles(files);
-    // The validated data stays private; confirmation commits these exact bytes only.
-    return {
-      semesters: imported.semesters.length,
-      restore: () => replacement(imported, expected),
-    };
+  function mutate(operation, expectedEpoch = epoch) {
+    return enqueue(async () => {
+      if (expectedEpoch !== epoch) throw new Error('The dataset was restored or changed. Reload this view before saving.');
+      const candidate = read();
+      const result = operation(candidate);
+      await commit(candidate);
+      return result;
+    });
   }
   return {
-    read, stores, prepare,
-    async exportPortableFiles() {
-      await prepare();
-      return createPortableFiles(read());
+    read,
+    native: platform === 'android',
+    prepare: () => enqueue(load),
+    async connect() {
+      return enqueue(async () => {
+        if (!backend.select) throw new Error('Folder selection is available in the Android app.');
+        const selected = await backend.select();
+        if (selected?.cancelled) return false;
+        await load();
+        return true;
+      });
     },
-    prepareRestoreFiles,
-    async restorePortableFiles(files) {
-      return prepareRestoreFiles(files).restore();
+    async recover() {
+      return enqueue(async () => { await backend.recover(); return load(); });
     },
-    create(name) {
-      const semester = newSemester(name);
-      const data = read();
-      data.semesters.push(semester);
-      write(data);
-      return semester.id;
+    isBusy: () => pending > 0,
+    get warning() { return warning; },
+    stores(id) {
+      find(read(), id);
+      const version = epoch;
+      function current() {
+        if (version !== epoch) throw new Error('The dataset was restored or changed. Reload this view before saving.');
+        return find(read(), id);
+      }
+      const set = (key, value) => {
+        const copy = structuredClone(value);
+        return mutate(candidate => { find(candidate, id)[key] = copy; }, version);
+      };
+      return {
+        timetable: {
+          native: platform === 'android',
+          async read() { return { connected: true, data: current().timetable }; },
+          async save(value) { const copy = structuredClone(value); return mutate(candidate => { const item = find(candidate, id); item.timetable = copy; item.draft = null; }, version); },
+          clear: () => set('timetable', null),
+          readDraft: () => current().draft,
+          writeDraft: value => set('draft', value),
+          clearDraft: () => set('draft', null),
+        },
+        attendance: {
+          async read() { return { connected: true, data: current().attendance }; },
+          save: value => set('attendance', value), clear: () => set('attendance', null),
+        },
+        readSubjectSettings: () => current().subjectSettings,
+        saveSubjectSettings: value => set('subjectSettings', value),
+      };
     },
-    rename(id, name) {
-      const data = read();
-      find(data, id).name = validateName(name);
-      write(data);
+    async create(name) { const item = semester(name); return mutate(candidate => { candidate.semesters.push(item); return item.id; }); },
+    rename: (id, name) => mutate(candidate => { find(candidate, id).name = validateName(name); }),
+    activate: id => mutate(candidate => { find(candidate, id); candidate.activeId = id; }),
+    remove: id => mutate(candidate => {
+      find(candidate, id);
+      candidate.semesters = candidate.semesters.filter(item => item.id !== id);
+      if (!candidate.semesters.length) candidate.semesters.push(semester('Semester 1'));
+      if (candidate.activeId === id) candidate.activeId = candidate.semesters[0].id;
+    }),
+    saveSettings(value) { const copy = structuredClone(value); return mutate(candidate => { candidate.settings = copy; }); },
+    exportPortableFiles() {
+      return enqueue(async () => {
+        const snapshot = await backend.snapshot();
+        await parsePortableFiles(snapshot);
+        return snapshot;
+      });
     },
-    activate(id) {
-      const data = read();
-      find(data, id);
-      data.activeId = id;
-      write(data);
+    createBackup() {
+      return enqueue(async () => {
+        if (!backend.backup) throw new Error('ZIP backup creation is available in the Android app.');
+        const snapshot = await backend.snapshot();
+        await parsePortableFiles(snapshot);
+        return backend.backup(snapshot);
+      });
     },
-    async remove(id) {
-      if (!(await migrate(id)).connected) throw new Error('Reconnect the old timetable folder before deleting this semester.');
-      const data = read();
-      find(data, id);
-      data.semesters = data.semesters.filter(item => item.id !== id);
-      if (!data.semesters.length) data.semesters.push(newSemester('Semester 1'));
-      if (data.activeId === id) data.activeId = data.semesters[0].id;
-      write(data);
-      // Legacy native files are retained and never written or deleted.
+    async prepareRestoreFiles(source) {
+      const imported = await parsePortableFiles(structuredClone(source));
+      const expected = files?.['manifest.json'] ?? null;
+      const version = epoch;
+      return {
+        semesters: imported.semesters.length,
+        restore: () => enqueue(async () => {
+          if (version !== epoch || (files?.['manifest.json'] ?? null) !== expected) throw new Error('Data changed while confirmation was open. Select the backup again.');
+          await commit(structuredClone(imported));
+          epoch++;
+          try { await backend.accept?.(); } catch (error) { warning = `Data was restored, but folder access could not be retained: ${error.message}`; }
+          return read();
+        }),
+      };
     },
+    async restorePortableFiles(source) { return (await this.prepareRestoreFiles(source)).restore(); },
   };
 }

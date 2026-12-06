@@ -40,6 +40,26 @@ public class BackupArchiveTest {
 
     private byte[] bytes(String value) { return value.getBytes(StandardCharsets.UTF_8); }
 
+    @Test public void createsAndReopensCompleteReadableZipWithoutChangingSource() throws Exception {
+        Map<String, String> source = new LinkedHashMap<>();
+        source.put("manifest.json", "{\"format\":\"bunkish-folder\"}");
+        source.put("app-settings.json", "{\"theme\":\"dark\"}");
+        source.put("semesters/index.json", "{\"name\":\"Semester ✨\"}");
+        source.put("semesters/id/attendance.json", "{\"records\":{}}");
+        Map<String, String> original = new LinkedHashMap<>(source);
+        File file = temporary.newFile();
+        BackupArchive.writeZip(file, source);
+        assertEquals(original, BackupArchive.readZip(file));
+        assertEquals(original, source);
+    }
+
+    @Test public void refusesUnsafeAndOversizedBackupCreation() throws Exception {
+        File file = temporary.newFile();
+        assertThrows(IOException.class, () -> BackupArchive.writeZip(file, Map.of("../manifest.json", "{}")));
+        assertThrows(IOException.class, () -> BackupArchive.writeZip(file, Map.of("image.png", "{}")));
+        assertThrows(IOException.class, () -> BackupArchive.writeZip(file, Map.of("large.json", "x".repeat(BackupArchive.MAX_FILE_BYTES + 1))));
+    }
+
     @Test public void extractsStoredAndCompressedWrappedBackupsWithoutWritingArchivePaths() throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("Bunkish/", new byte[0]);

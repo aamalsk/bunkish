@@ -1,3 +1,4 @@
+import { memoryRepository } from './helpers/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setupBackNavigation } from '../src/scripts/back-navigation.js';
@@ -5,9 +6,6 @@ import { setupNavigation } from '../src/scripts/navigation.js';
 import { setupAttendance } from '../src/scripts/attendance/controller.js';
 import { setupTimetable } from '../src/scripts/timetable/controller.js';
 import { setupSettings } from '../src/scripts/settings/controller.js';
-import { createAttendanceStorage } from '../src/scripts/storage/attendance-storage.js';
-import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
-import { createTimetableStorage } from '../src/scripts/storage/timetable-storage.js';
 import { DAYS } from '../src/scripts/timetable/model.js';
 
 function element() {
@@ -53,15 +51,6 @@ function createFakePlugin() {
   };
 }
 
-function memoryStore() {
-  const map = new Map();
-  return {
-    getItem: key => map.get(key) ?? null,
-    setItem: (key, value) => map.set(key, value),
-    removeItem: key => map.delete(key),
-  };
-}
-
 function sampleTimetable() {
   const days = Object.fromEntries(DAYS.map(day => [day, []]));
   days.Wednesday = [{ id: 'c-1', subjectId: 's-1', start: '10:00', end: '11:00' }];
@@ -74,7 +63,6 @@ function sampleTimetable() {
 }
 
 async function createHarness({ timetable = null, nativeTimetable = false } = {}) {
-  const local = memoryStore();
   const attendanceContent = element();
   attendanceContent.innerHTML = '<section>Preview</section>';
   const attendanceDialog = element();
@@ -173,21 +161,10 @@ async function createHarness({ timetable = null, nativeTimetable = false } = {})
   let currentView = 'attendance';
   let backNavigation;
   const plugin = createFakePlugin();
-  const semesters = createSemesterStorage({ platform: 'web', local });
-  const attendanceStorage = createAttendanceStorage({ local });
-  const timetableStorage = createTimetableStorage({
-    local,
-    platform: nativeTimetable ? 'android' : 'web',
-    plugin: nativeTimetable ? {
-      async connectFolder() { return { connected: true }; },
-      async readTimetable() { return { found: Boolean(timetable), data: timetable }; },
-      async writeTimetable() { return { saved: true }; },
-    } : undefined,
-  });
-
-  if (timetable && !nativeTimetable) {
-    await timetableStorage.save(timetable);
-  }
+  const semesters = await memoryRepository();
+  const attendanceStorage = semesters.stores(semesters.read().activeId).attendance;
+  const timetableStorage = semesters.stores(semesters.read().activeId).timetable;
+  if (timetable) await timetableStorage.save(timetable);
 
   const attendance = setupAttendance(root, attendanceStorage, {
     now: () => new Date('2026-12-02T10:30:00'),
@@ -343,24 +320,6 @@ test('back navigates Timetable workflow stages in reverse and returns to Attenda
   assert.equal(app.plugin.enabledCalls.at(-1), false);
 });
 
-test('back steps out of Timetable storage screen to empty state before returning to Attendance Preview', async () => {
-  const app = await createHarness({ nativeTimetable: true });
-  await app.ready();
-
-  app.navigation.showView('timetable');
-  await app.contents.timetableContent.events.click({
-    target: { closest: () => ({ dataset: { action: 'setup' } }) },
-  });
-  assert.match(app.contents.timetableContent.innerHTML, /Storage location/);
-
-  app.plugin.triggerBack();
-  assert.match(app.contents.timetableContent.innerHTML, /No timetable yet/);
-  assert.equal(app.getCurrentView(), 'timetable');
-
-  app.plugin.triggerBack();
-  assert.equal(app.getCurrentView(), 'attendance');
-});
-
 test('back returns from Attendance Management to Attendance Preview after dismissing open popup', async () => {
   const app = await createHarness({ timetable: sampleTimetable() });
   await app.ready();
@@ -376,4 +335,17 @@ test('back returns from Attendance Management to Attendance Preview after dismis
   app.plugin.triggerBack();
   assert.equal(app.getCurrentView(), 'attendance');
   assert.equal(app.plugin.enabledCalls.at(-1), false);
+});
+
+test('Android back cannot exit while edits remain unsaved', () => {
+  let dirty = true;
+  let retries = 0;
+  const back = setupBackNavigation({ platform: 'android', plugin: createFakePlugin(),
+    isBusy: () => dirty, onBusyBack: () => { retries++; }, getCurrentView: () => 'attendance' });
+  assert.equal(back.canHandleBack(), true);
+  assert.equal(back.handleBack(), true);
+  assert.equal(retries, 1);
+  dirty = false;
+  assert.equal(back.handleBack(), false);
+  back.destroy();
 });

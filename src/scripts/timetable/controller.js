@@ -2,12 +2,12 @@ import {
   DAYS, ICONS, clone, newTimetable, newId, validateSubject, validateClass,
   validateTimetable, defaultClasses, sortClasses, removeSubject, copyDay,
 } from './model.js';
-import { renderEmpty, renderStorageLocation, renderSubjects, renderSchedule, renderReview, escapeHtml } from './render.js';
-import { createTimetableStorage } from '../storage/timetable-storage.js';
+import { renderEmpty, renderSubjects, renderSchedule, renderReview, escapeHtml } from './render.js';
+import { createDraftAutosave } from '../storage/draft-autosave.js';
 
 export function setupTimetable(
   root = document,
-  storage = createTimetableStorage(),
+  storage,
   { onChange = () => {}, onBeforeSave = async () => {}, onBackStateChange = () => {} } = {},
 ) {
   const view = root.querySelector('#timetable-view');
@@ -20,17 +20,21 @@ export function setupTimetable(
     connected: false, busy: true, message: '', initializedSchedule: false, active: 'attendance', conflict: false,
   };
 
+  let draftStatus = { dirty: false, saving: false, error: null };
+  const autosave = createDraftAutosave(value => storage.writeDraft(value), status => { draftStatus = status; render(); onBackStateChange(); });
+
   function render({ focus = false } = {}) {
     const data = state.data;
     let html;
-    if (state.stage === 'storage') html = renderStorageLocation();
-    else if (state.stage === 'subjects') html = renderSubjects(data);
+    if (state.stage === 'subjects') html = renderSubjects(data);
     else if (state.stage === 'schedule') html = renderSchedule(data, state.day);
     else if (state.stage === 'review') html = renderReview(data);
     else if (state.stage === 'saved') html = renderReview(state.saved, true);
     else html = renderEmpty();
+    const draftNotice = draftStatus.error ? `Draft not saved. ${draftStatus.error.message} Keep this screen open and retry after reconnecting storage.` : draftStatus.dirty || draftStatus.saving ? 'Draft changes are not saved yet…' : '';
+    const retry = draftStatus.error ? '<button class="outline-button" data-action="retry-draft">Retry draft save</button>' : '';
     const notice = state.message ? `<p class="timetable-notice" role="status">${escapeHtml(state.message)}</p>` : '';
-    content.innerHTML = `${notice}${html}`;
+    content.innerHTML = `${notice}${draftNotice ? `<p class="timetable-notice" role="status">${escapeHtml(draftNotice)}</p>${retry}` : ''}${html}`;
     view.classList.toggle('workflow-active', !['empty', 'saved'].includes(state.stage));
     view.setAttribute('aria-busy', String(state.busy));
     content.querySelectorAll('button').forEach(button => { button.disabled = state.busy; });
@@ -39,12 +43,8 @@ export function setupTimetable(
 
   function draft() {
     if (!state.data || !['subjects', 'schedule', 'review'].includes(state.stage)) return;
-    try {
-      storage.writeDraft({ data: state.data, stage: state.stage, day: state.day,
-        initializedSchedule: state.initializedSchedule, baseSavedAt: state.baseSavedAt });
-    } catch {
-      state.message = 'This draft could not be kept for a restart. Save the timetable before closing the app.';
-    }
+    autosave.schedule({ data: state.data, stage: state.stage, day: state.day,
+      initializedSchedule: state.initializedSchedule, baseSavedAt: state.baseSavedAt });
   }
 
   function go(stage, day = state.day) {
@@ -69,7 +69,8 @@ export function setupTimetable(
     draft();
     state.stage = state.saved ? 'saved' : 'empty';
     render({ focus: true });
-    state.message = 'Your draft is kept. Choose Set up timetable or Edit Timetable to continue.';
+    state.message = 'Choose Set up timetable or Edit Timetable to continue your draft.';
+    void autosave.flush().catch(reportError);
     render();
   }
 
@@ -77,20 +78,6 @@ export function setupTimetable(
     state.message = error.message || 'Something went wrong. Your changes are still here. Try again.';
     if (['ACCESS_REVOKED', 'ACCESS_DENIED'].includes(error.code)) state.connected = false;
     render();
-  }
-
-  async function connect() {
-    if (!storage.native) return { connected: true, data: state.saved };
-    state.busy = true;
-    render();
-    try {
-      const result = await storage.connect();
-      if (!result.connected) throw new Error('Folder access was not granted. Please try again.');
-      state.connected = true;
-      return result;
-    } finally {
-      state.busy = false;
-    }
   }
 
   function beginEdit() {
@@ -103,28 +90,11 @@ export function setupTimetable(
 
   async function startSetup() {
     if (state.data) { go('subjects'); return; }
-    if (storage.native && !state.connected) {
-      go('storage');
-      return;
-    }
+
     state.data = newTimetable();
     state.baseSavedAt = null;
     state.initializedSchedule = false;
     go('subjects');
-  }
-
-  async function selectStorage() {
-    const result = await connect();
-    if (result.data) {
-      state.saved = result.data;
-      state.data = null;
-      go('saved');
-      state.message = 'Your saved timetable has been restored from the selected folder.';
-      onChange(state.saved);
-      render();
-      return;
-    }
-    await startSetup();
   }
 
   function subjectForm(id = null) {
@@ -152,17 +122,13 @@ export function setupTimetable(
     const editing = ['subjects', 'schedule', 'review'].includes(state.stage);
     openDialog('Timetable options', `<div class="timetable-menu">
       ${(state.saved || editing) ? '<button data-modal-action="subjects">Edit subjects</button><button data-modal-action="review">Review timetable</button>' : ''}
-      ${storage.native ? '<button data-modal-action="reconnect">Reconnect storage folder</button>' : '<p class="muted">Data is saved on this device.</p>'}
+      ${storage.native ? '<p class="muted">Storage location is managed in Settings.</p>' : '<p class="muted">Data is saved in this browser.</p>'}
       ${editing && state.saved ? '<button data-modal-action="discard">Discard draft and return to saved timetable</button>' : ''}
       </div>`);
   }
 
   async function save({ overwrite = false } = {}) {
     validateTimetable(state.data);
-    if (storage.native && !state.connected) {
-      const result = await connect();
-      if ((result.data?.savedAt || null) !== state.baseSavedAt) state.conflict = true;
-    }
     if (state.conflict && !overwrite) {
       openDialog('Saved timetable changed', '<p>The file has changed since this draft was started. Replace it with this draft only if you want to overwrite the saved version.</p><button class="primary-button" data-modal-action="overwrite">Replace saved timetable</button>');
       render();
@@ -173,6 +139,7 @@ export function setupTimetable(
     render();
     try {
       const saved = { ...clone(state.data), savedAt: new Date().toISOString() };
+      await autosave.flush();
       await onBeforeSave();
       await storage.save(saved);
       state.saved = saved;
@@ -181,7 +148,7 @@ export function setupTimetable(
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
       state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved on this device.';
-      try { storage.clearDraft(); } catch { /* A stale draft is harmless; the saved file is authoritative. */ }
+      await autosave.discard();
       onChange(state.saved);
     } finally {
       state.busy = false;
@@ -190,9 +157,8 @@ export function setupTimetable(
   }
 
   async function action(name, button) {
+    if (name === 'retry-draft') { await autosave.flush(); render(); }
     if (name === 'setup') await startSetup();
-    if (name === 'select-storage' && state.stage === 'storage') await selectStorage();
-    if (name === 'storage-back') go('empty');
     if (name === 'add-subject') {
       if (state.data.subjects.length >= 50) throw new Error('You can add up to 50 subjects.');
       subjectForm();
@@ -247,7 +213,7 @@ export function setupTimetable(
       return;
     }
     if (name === 'discard') {
-      storage.clearDraft();
+      await autosave.discard(() => storage.clearDraft());
       state.data = null;
       state.conflict = false;
       dialog.close();
@@ -255,21 +221,6 @@ export function setupTimetable(
       return;
     }
     if (name === 'overwrite') { dialog.close(); await save({ overwrite: true }); return; }
-    if (name === 'reconnect') {
-      dialog.close();
-      const result = await connect();
-      if (state.data) {
-        state.conflict = (result.data?.savedAt || null) !== state.baseSavedAt;
-        state.message = 'Folder access restored. Your draft is unchanged.';
-      } else {
-        state.saved = result.data;
-        state.stage = state.saved ? 'saved' : 'empty';
-        state.message = 'Your storage folder is connected.';
-        onChange(state.saved);
-      }
-      render();
-      return;
-    }
     dialog.close();
     draft();
     render();
@@ -351,7 +302,7 @@ export function setupTimetable(
     } catch {
       state.message += `${state.message ? ' ' : ''}An unreadable draft was left untouched.`;
     }
-    if (result.recovered) state.message += ' A valid legacy recovery copy was imported.';
+
     if (result.needsAccess) state.message += ' Reconnect your storage folder to load the saved timetable. Existing files are unchanged.';
     state.busy = false;
     onChange(state.saved);
@@ -365,7 +316,8 @@ export function setupTimetable(
       if (state.busy || state.saved) return;
       try { await startSetup(); } catch (error) { reportError(error); }
     },
-    isBusy() { return state.busy; },
+    isBusy() { return state.busy || autosave.dirty || autosave.saving; },
+    flushDraft: () => autosave.flush(),
     handleBack() {
       if (dialog.open) {
         if (!state.busy) {
@@ -375,7 +327,6 @@ export function setupTimetable(
         return true;
       }
       if (state.busy) return true;
-      if (state.stage === 'storage') { go('empty'); return true; }
       if (state.stage === 'subjects') { leaveSubjects(); return true; }
       if (state.stage === 'schedule') { go('subjects'); return true; }
       if (state.stage === 'review') { go('schedule', 'Saturday'); return true; }
@@ -385,6 +336,7 @@ export function setupTimetable(
       return state.saved;
     },
     onNavigate(name) {
+      if (state.active === 'timetable' && name !== 'timetable') void autosave.flush().catch(reportError);
       state.active = name;
       if (name !== 'timetable' && dialog.open) {
         dialog.close();

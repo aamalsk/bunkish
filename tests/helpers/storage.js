@@ -1,16 +1,40 @@
+import { createSemesterStorage } from '../../src/scripts/storage/semester-storage.js';
+import { validateAttendance } from '../../src/scripts/attendance/model.js';
+import { validateTimetable } from '../../src/scripts/timetable/model.js';
 import { newTimetable, defaultClasses } from '../../src/scripts/timetable/model.js';
 
-export function memoryStorage() {
-  const values = new Map();
-  let fault = null;
+export function memoryBackend(initial = {}) {
+  let files = structuredClone(initial);
   return {
-    values,
-    get length() { return values.size; },
-    key: index => [...values.keys()][index] ?? null,
-    getItem(key) { if (fault?.('get', key)) throw new Error('Simulated read failure'); return values.get(key) ?? null; },
-    setItem(key, value) { if (fault?.('set', key)) throw new Error('Simulated storage full'); values.set(key, value); },
-    removeItem(key) { if (fault?.('remove', key)) throw new Error('Simulated removal failure'); values.delete(key); },
-    failWhen(predicate) { fault = predicate; },
+    async load() { return structuredClone(files); },
+    async snapshot() { return structuredClone(files); },
+    async commit(next) { files = structuredClone(next); return {}; },
+  };
+}
+export async function memoryRepository(initial = {}) {
+  const repository = createSemesterStorage({ platform: 'web', backend: memoryBackend(initial) });
+  await repository.prepare();
+  return repository;
+}
+export function memoryAttendance() {
+  let value = null;
+  return {
+    async read() { return { connected: true, data: structuredClone(value) }; },
+    async save(next) { value = validateAttendance(structuredClone(next)); },
+    async clear() { value = null; },
+  };
+}
+export function memoryTimetable() {
+  let value = null;
+  let draft = null;
+  return {
+    native: false,
+    async read() { return { connected: true, data: structuredClone(value) }; },
+    async save(next) { value = validateTimetable(structuredClone(next)); draft = null; },
+    async clear() { value = null; },
+    readDraft() { return structuredClone(draft); },
+    async writeDraft(next) { draft = structuredClone(next); },
+    async clearDraft() { draft = null; },
   };
 }
 export function timetable(name = 'Economics') {

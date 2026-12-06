@@ -1,5 +1,4 @@
 import { renderManagement } from './management-render.js';
-import { createAttendanceStorage } from '../storage/attendance-storage.js';
 import {
   attendanceHistoryDates,
   captureAttendanceHistory,
@@ -15,7 +14,7 @@ import { escapeHtml } from '../timetable/render.js';
 
 export function setupAttendance(
   root = document,
-  storage = createAttendanceStorage(),
+  storage,
   { onOpenTimetable = () => {}, now = () => new Date(), onBackStateChange = () => {} } = {},
 ) {
   const view = root.querySelector('#attendance-view');
@@ -50,7 +49,9 @@ export function setupAttendance(
     if (JSON.stringify(updated) !== JSON.stringify(state.attendance) || dirty) {
       state.attendance = updated;
       dirty = false;
-      void persist(updated).catch(error => {
+      void persist(updated).then(() => {
+        if (!dirty && state.message.startsWith('Could not save attendance history.')) { state.message = ''; if (!destroyed) render(false); }
+      }).catch(error => {
         dirty = true;
         state.message = `Could not save attendance history. ${error.message}`;
         if (!destroyed) render(false);
@@ -139,6 +140,7 @@ export function setupAttendance(
     try {
       await persist(updated);
       state.attendance = updated;
+      dirty = false;
       state.message = '';
       dialog.close();
       onBackStateChange();
@@ -217,7 +219,8 @@ export function setupAttendance(
 
   return {
     ready,
-    isBusy() { return state.saving || pendingSaves > 0; },
+    isSaving() { return state.saving || pendingSaves > 0; },
+    isBusy() { return state.saving || pendingSaves > 0 || dirty; },
     canHandleBack() {
       if (destroyed) return false;
       if (dialog.open) return true;

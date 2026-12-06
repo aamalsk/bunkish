@@ -3,8 +3,7 @@ import test from 'node:test';
 import { DAYS } from '../src/scripts/timetable/model.js';
 import { setupAttendance } from '../src/scripts/attendance/controller.js';
 import { newAttendance, computeSubjectStats } from '../src/scripts/attendance/model.js';
-import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
-import { createAttendanceStorage } from '../src/scripts/storage/attendance-storage.js';
+import { memoryAttendance as memoryStorage, memoryRepository } from './helpers/storage.js';
 
 function element() {
   return {
@@ -18,17 +17,6 @@ function element() {
     showModal() { this.open = true; },
     close() { this.open = false; },
   };
-}
-
-function memoryStorage() {
-  const map = new Map();
-  return createAttendanceStorage({
-    local: {
-      getItem: key => map.get(key) ?? null,
-      setItem: (key, value) => map.set(key, value),
-      removeItem: key => map.delete(key),
-    },
-  });
 }
 
 function sampleTimetable() {
@@ -279,14 +267,11 @@ test('history save failures keep the editor open and preserve persisted attendan
 });
 
 test('management remounts with only active semester history and isolates edits with identical class IDs', async () => {
-  const values = new Map();
-  const semesters = createSemesterStorage({ platform: 'web', local: {
-    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key),
-  } });
+  const semesters = await memoryRepository();
   const first = semesters.read().activeId;
   await semesters.stores(first).attendance.save(sparseHistory());
-  const second = semesters.create('Second');
-  semesters.activate(second);
+  const second = await semesters.create('Second');
+  await semesters.activate(second);
   const now = () => new Date(2026, 11, 4);
   const empty = screen({ now, storage: semesters.stores(second).attendance });
   await empty.ready;

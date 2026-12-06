@@ -28,22 +28,6 @@ export function renderEmpty() {
     </section>`;
 }
 
-export function renderStorageLocation() {
-  return `${header('Storage location', 'storage-back', false)}
-    <p class="workflow-description">Choose where Bunkish saves your timetable. You can use any folder Android allows you to select.</p>
-    <section class="panel storage-location" aria-labelledby="storage-heading">
-      ${icon('database', 'storage-location-icon')}
-      <h3 id="storage-heading">Keep your data in your hands</h3>
-      <ul>
-        <li>Bunkish prefers the Documents folder.</li>
-        <li>For added privacy, we recommend creating a folder named Bunkish inside Documents and selecting it.</li>
-        <li>No data is transferred to a server unless you explicitly enable cloud sync in a future version. Cloud sync is not available yet.</li>
-      </ul>
-      <p class="muted">Your timetable is saved directly in the folder you select. Attendance and unfinished drafts currently stay inside the app.</p>
-    </section>
-    <button class="primary-button storage-location-select" data-action="select-storage">${icon('plus')}Select storage location</button>`;
-}
-
 export function renderSubjects(data) {
   return `${header('Subjects')}
     <p class="workflow-description">Add the subjects for this semester.</p>

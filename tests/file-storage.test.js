@@ -1,0 +1,323 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFileStorage } from '../src/scripts/storage/file-storage.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
+import { parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
+import { newAttendance, captureAttendanceHistory, markClassAttendance } from '../src/scripts/attendance/model.js';
+import { timetable } from './helpers/storage.js';
+
+function disk(initial = {}) {
+  const files = structuredClone(initial);
+  let count = 0;
+  let failAt = Infinity;
+  let dead = false;
+  let partial = false;
+  const events = [];
+  function boundary(path) {
+    events.push(path);
+    if (dead || ++count === failAt) { dead = true; throw new Error('Interrupted / storage full'); }
+  }
+  return {
+    files, events,
+    fail(at, tear = false) { count = 0; failAt = at; dead = false; partial = tear; },
+    resume() { failAt = Infinity; dead = false; },
+    async read() { if (dead) throw new Error('Access revoked'); return structuredClone(files); },
+    async apply({ checks = {}, writes = {}, removes = [] }) {
+      for (const [path, text] of Object.entries(checks)) assert.equal(files[path] ?? null, text, 'conflicting external edit');
+      for (const path of removes) { boundary('remove:' + path); delete files[path]; }
+      const paths = Object.keys(writes).sort((a, b) => a === 'manifest.json' ? 1 : b === 'manifest.json' ? -1 : a.localeCompare(b));
+      for (const path of paths) {
+        try { boundary('write:' + path); }
+        catch (error) { if (partial) files[path] = writes[path].slice(0, Math.floor(writes[path].length / 2)); throw error; }
+        files[path] = writes[path];
+      }
+    },
+  };
+}
+async function fixture() {
+  const io = disk();
+  const repository = createSemesterStorage({ platform: 'android', backend: createFileStorage(io) });
+  await repository.prepare();
+  await repository.stores(repository.read().activeId).timetable.save(timetable('Original'));
+  return { io, repository, original: structuredClone(io.files) };
+}
+
+test('copying only shared files restores data on a new installation', async () => {
+  const { io, repository } = await fixture();
+  const id = repository.read().activeId;
+  const scoped = repository.stores(id);
+  const data = timetable();
+  let attendance = captureAttendanceHistory(data, newAttendance('2026-12-07'), new Date(2026, 11, 7, 12));
+  attendance = markClassAttendance(attendance, '2026-12-07', data.days.Monday[0].id, 'cancelled');
+  await scoped.attendance.save(attendance);
+  await scoped.saveSubjectSettings({ 'subject-1': { color: 'blue', minimumPercent: 80 } });
+  await scoped.timetable.writeDraft({ data, stage: 'review', day: 'Tuesday', initializedSchedule: true, baseSavedAt: data.savedAt });
+  await repository.rename(id, 'Semester हिन्दी ✨');
+  const second = await repository.create('Second');
+  await repository.activate(second);
+  await repository.saveSettings({ theme: 'dark' });
+  const copied = disk(io.files);
+  const fresh = createSemesterStorage({ platform: 'android', backend: createFileStorage(copied) });
+  await fresh.prepare();
+  assert.deepEqual(fresh.read(), repository.read());
+});
+
+test('every write and cleanup boundary preserves either the previous or committed dataset', async () => {
+  const baseline = await fixture();
+  const probe = disk(baseline.original);
+  const store = createSemesterStorage({ backend: createFileStorage(probe) });
+  await store.prepare();
+  await store.rename(store.read().activeId, 'Changed');
+  const boundaries = probe.events.length;
+  assert.ok(boundaries > 8);
+  for (let at = 1; at <= boundaries; at++) {
+    const io = disk(baseline.original);
+    const backend = createFileStorage(io);
+    const repository = createSemesterStorage({ backend });
+    await repository.prepare();
+    io.fail(at);
+    await repository.rename(repository.read().activeId, 'Changed').catch(() => {});
+    io.resume();
+    const restarted = createFileStorage(io);
+    try { await restarted.load(); }
+    catch (error) { assert.equal(error.code, 'RECOVERY_REQUIRED'); await restarted.recover(); }
+    const restored = await parsePortableFiles(await restarted.load());
+    assert.ok(['Semester 1', 'Changed'].includes(restored.semesters[0].name), `boundary ${at}`);
+    assert.equal(restored.semesters[0].timetable.subjects[0].name, 'Original');
+    assert.ok(!Object.keys(io.files).some(path => path.startsWith('transactions/')));
+  }
+});
+
+test('interrupted rollback and cleanup can be recovered repeatedly', async () => {
+  const { original } = await fixture();
+  const broken = disk(original);
+  const backend = createFileStorage(broken);
+  const repository = createSemesterStorage({ backend });
+  await repository.prepare();
+  // Stage plan + before/after manifest/index, prepare, then interrupt active application.
+  broken.fail(8);
+  await repository.rename(repository.read().activeId, 'Changed').catch(() => {});
+  const interrupted = structuredClone(broken.files);
+  for (let at = 1; at <= 12; at++) {
+    const io = disk(interrupted);
+    const recovery = createFileStorage(io);
+    io.fail(at);
+    await recovery.recover().catch(() => {});
+    io.resume();
+    await createFileStorage(io).recover();
+    assert.deepEqual(await parsePortableFiles(io.files), await parsePortableFiles(original));
+  }
+});
+
+test('a torn prepared marker can roll back verified originals with explicit recovery', async () => {
+  const { original } = await fixture();
+  const io = disk(original);
+  const backend = createFileStorage(io);
+  const repository = createSemesterStorage({ backend });
+  await repository.prepare();
+  io.fail(8);
+  await repository.rename(repository.read().activeId, 'Changed').catch(() => {});
+  io.resume();
+  const path = Object.keys(io.files).find(path => path.endsWith('/prepared.json'));
+  assert.ok(path);
+  io.files[path] = '{bad';
+  const before = structuredClone(io.files);
+  await createFileStorage(io).recover();
+  assert.deepEqual(io.files, original);
+});
+
+test('unchanged domain documents are not rewritten during routine marking', async () => {
+  const { io, repository } = await fixture();
+  io.events.length = 0;
+  await repository.rename(repository.read().activeId, 'Renamed');
+  assert.ok(!io.events.some(event => event.includes('/timetable.json')));
+});
+
+test('a copied interrupted restoration can recover the complete original dataset without private state', async () => {
+  const { original } = await fixture();
+  const sourceIO = disk();
+  const source = createSemesterStorage({ backend: createFileStorage(sourceIO) });
+  await source.prepare();
+  const second = await source.create('Portable');
+  await source.activate(second);
+  await source.stores(second).timetable.save(timetable('Replacement'));
+  await source.saveSettings({ theme: 'dark' });
+  const replacement = await source.exportPortableFiles();
+  const probe = disk(original);
+  const probing = createSemesterStorage({ backend: createFileStorage(probe) });
+  await probing.prepare();
+  await probing.restorePortableFiles(replacement);
+  for (let at = 1; at <= probe.events.length; at++) {
+    const io = disk(original);
+    const store = createSemesterStorage({ backend: createFileStorage(io) });
+    await store.prepare();
+    io.fail(at);
+    await store.restorePortableFiles(replacement).catch(() => {});
+    // Transfer all shared files to a different device, with no reference/cache retained.
+    const copy = disk(io.files);
+    await createFileStorage(copy).recover();
+    const restored = await parsePortableFiles(copy.files);
+    const originalData = await parsePortableFiles(original);
+    assert.ok(JSON.stringify(restored.semesters) === JSON.stringify(originalData.semesters)
+      || JSON.stringify(restored.semesters) === JSON.stringify(source.read().semesters), `restore boundary ${at}`);
+    assert.deepEqual(sourceIO.files, replacement, 'Reading a backup never modifies its source');
+  }
+});
+
+test('an externally changed file cannot be silently overwritten or promoted by a backup read', async () => {
+  const { io, repository } = await fixture();
+  io.files['manifest.json'] += ' ';
+  await assert.rejects(repository.exportPortableFiles(), /changed outside/);
+  await assert.rejects(repository.rename(repository.read().activeId, 'Conflict'), /conflicting external edit/);
+});
+
+test('malformed journal originals block recovery and preserve every byte', async () => {
+  const { original } = await fixture();
+  const io = disk(original);
+  const store = createSemesterStorage({ backend: createFileStorage(io) });
+  await store.prepare();
+  io.fail(8);
+  await store.rename(store.read().activeId, 'Changed').catch(() => {});
+  io.resume();
+  const path = Object.keys(io.files).find(path => path.includes('/before/'));
+  io.files[path] = '{bad';
+  const before = structuredClone(io.files);
+  await assert.rejects(createFileStorage(io).recover(), /Damaged recovery original/);
+  assert.deepEqual(io.files, before);
+});
+
+test('interruptions during first initialization remain recoverable without manufacturing a private dataset', async () => {
+  const probe = disk();
+  const store = createSemesterStorage({ backend: createFileStorage(probe) });
+  await store.prepare();
+  for (let at = 1; at <= probe.events.length; at++) {
+    const io = disk();
+    io.fail(at);
+    await createSemesterStorage({ backend: createFileStorage(io) }).prepare().catch(() => {});
+    const copy = disk(io.files);
+    await createFileStorage(copy).recover();
+    const reopened = createSemesterStorage({ backend: createFileStorage(copy) });
+    await reopened.prepare();
+    assert.equal(reopened.read().semesters.length, 1);
+  }
+});
+
+test('a failed restore preserves a corrupt original byte-for-byte and permits a later retry', async () => {
+  const { original: valid } = await fixture();
+  const corrupt = { ...valid, 'manifest.json': '{malformed' };
+  const probe = disk(corrupt);
+  const probing = createSemesterStorage({ backend: createFileStorage(probe) });
+  await probing.prepare().catch(() => {});
+  await probing.restorePortableFiles(valid);
+  for (let at = 1; at <= probe.events.length; at++) {
+    const io = disk(corrupt);
+    const store = createSemesterStorage({ backend: createFileStorage(io) });
+    await assert.rejects(store.prepare());
+    io.fail(at);
+    await store.restorePortableFiles(valid).catch(() => {});
+    const copy = disk(io.files);
+    await createFileStorage(copy).recover();
+    if (copy.files['manifest.json'] === corrupt['manifest.json']) assert.deepEqual(copy.files, corrupt);
+    else await parsePortableFiles(copy.files);
+    const retry = createSemesterStorage({ backend: createFileStorage(copy) });
+    await retry.prepare().catch(() => {});
+    await retry.restorePortableFiles(valid);
+    await parsePortableFiles(copy.files);
+  }
+});
+
+test('short writes and torn JSON at every write boundary recover safely', async () => {
+  const { original } = await fixture();
+  const probe = disk(original);
+  const store = createSemesterStorage({ backend: createFileStorage(probe) });
+  await store.prepare();
+  await store.rename(store.read().activeId, 'Changed');
+  for (let at = 1; at <= probe.events.length; at++) {
+    const io = disk(original);
+    const current = createSemesterStorage({ backend: createFileStorage(io) });
+    await current.prepare();
+    io.fail(at, true);
+    await current.rename(current.read().activeId, 'Changed').catch(() => {});
+    const copy = disk(io.files);
+    await createFileStorage(copy).recover();
+    const restored = await parsePortableFiles(copy.files);
+    assert.ok(['Semester 1', 'Changed'].includes(restored.semesters[0].name));
+    assert.equal(restored.semesters[0].timetable.subjects[0].name, 'Original');
+  }
+});
+
+test('opening a valid dataset and rejecting a nonempty foreign folder perform no writes', async () => {
+  const { original } = await fixture();
+  const valid = disk(original);
+  await createSemesterStorage({ backend: createFileStorage(valid) }).prepare();
+  assert.deepEqual(valid.events, []);
+  const foreign = disk({ 'notes.json': '{"important":"keep"}' });
+  await assert.rejects(createSemesterStorage({ backend: createFileStorage(foreign) }).prepare());
+  assert.deepEqual(foreign.events, []);
+  assert.deepEqual(foreign.files, { 'notes.json': '{"important":"keep"}' });
+});
+
+test('no-op mutations do not create a filesystem transaction', async () => {
+  const { io, repository } = await fixture();
+  io.events.length = 0;
+  await repository.activate(repository.read().activeId);
+  await repository.rename(repository.read().activeId, 'Semester 1');
+  assert.deepEqual(io.events, []);
+});
+
+test('recovery does not overwrite an independent external edit after preparation', async () => {
+  const { original } = await fixture();
+  const io = disk(original);
+  const store = createSemesterStorage({ backend: createFileStorage(io) });
+  await store.prepare();
+  io.fail(8);
+  await store.rename(store.read().activeId, 'Changed').catch(() => {});
+  io.resume();
+  io.files['semesters/index.json'] = '{"external":"keep this"}';
+  const before = structuredClone(io.files);
+  await assert.rejects(createFileStorage(io).recover(), /externally modified/);
+  assert.deepEqual(io.files, before);
+});
+
+test('a write split inside a UTF-8 character recovers from the exact shared originals', async () => {
+  const { original } = await fixture();
+  const io = disk(original);
+  const store = createSemesterStorage({ backend: createFileStorage(io) });
+  await store.prepare();
+  io.fail(8);
+  await store.rename(store.read().activeId, 'हिन्दी').catch(() => {});
+  io.resume();
+  const staged = Object.keys(io.files).find(path => path.endsWith('/after/semesters/index.json'));
+  const text = io.files[staged];
+  const prefix = text.slice(0, text.indexOf('ह'));
+  const bytes = new Uint8Array([...new TextEncoder().encode(prefix), 0xe0]);
+  io.files['semesters/index.json'] = '\u0000bunkish-invalid-utf8:' + Buffer.from(bytes).toString('base64');
+  await createFileStorage(io).recover();
+  assert.deepEqual(io.files, original);
+});
+
+test('a missing active file can be recovered from its verified original', async () => {
+  const { original } = await fixture();
+  const io = disk(original);
+  const store = createSemesterStorage({ backend: createFileStorage(io) });
+  await store.prepare();
+  io.fail(8);
+  await store.rename(store.read().activeId, 'Changed').catch(() => {});
+  io.resume();
+  delete io.files['semesters/index.json'];
+  await createFileStorage(io).recover();
+  assert.deepEqual(io.files, original);
+});
+
+test('routine attendance marking writes only attendance and the manifest', async () => {
+  const { io, repository } = await fixture();
+  const id = repository.read().activeId;
+  const storage = repository.stores(id).attendance;
+  const data = newAttendance('2026-12-07');
+  await storage.save(data);
+  io.events.length = 0;
+  await storage.save(markClassAttendance(data, '2026-12-07', 'class', 'verified'));
+  const writes = io.events.filter(event => event.startsWith('write:') && !event.startsWith('write:transactions/'));
+  assert.deepEqual(writes.sort(), ['write:manifest.json', `write:semesters/${id}/attendance.json`].sort());
+  assert.ok(!io.events.some(event => event.includes('timetable.json') || event.includes('subject-settings.json')));
+});

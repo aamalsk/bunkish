@@ -1,67 +1,63 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newTimetable, defaultClasses } from '../src/scripts/timetable/model.js';
-import { newAttendance } from '../src/scripts/attendance/model.js';
-import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
+import { memoryRepository, timetable } from './helpers/storage.js';
+import { createPortableFiles, parsePortableFiles, digest, json } from '../src/scripts/storage/portable-storage.js';
 
-const id = '12345678-1234-1234-1234-123456789abc';
-const id2 = 'abcdefab-1234-1234-1234-123456789abc';
-
-function snapshot() {
-  const timetable = newTimetable();
-  timetable.subjects = [{ id: 'subject-1', name: 'Economics', icon: 'chart' }];
-  timetable.days.Monday = defaultClasses(timetable.subjects);
-  return {
-    schemaVersion: 1,
-    activeId: id,
-    semesters: [{
-      id,
-      name: 'Term 1',
-      legacy: false,
-      subjectSettings: { [id]: { color: 'blue' } },
-      values: {
-        'bunkish.timetable.saved.v1': JSON.stringify(timetable),
-        'bunkish.timetable.draft.v1': JSON.stringify({ data: timetable }),
-        'bunkish.attendance.v1': JSON.stringify(newAttendance('2026-01-01')),
-        'custom.value': 'preserved',
-      },
-    }],
-  };
+async function files() {
+  const store = await memoryRepository();
+  await store.stores(store.read().activeId).timetable.save(timetable());
+  return store.exportPortableFiles();
+}
+async function reseal(source, path, value) {
+  source[path] = json(value);
+  const manifest = JSON.parse(source['manifest.json']);
+  manifest.files[path] = { bytes: new TextEncoder().encode(source[path]).length, sha256: await digest(source[path]) };
+  source['manifest.json'] = json(manifest);
+  return source;
 }
 
-test('portable export splits data into files and restores it', () => {
-  const files = createPortableFiles(snapshot());
-  assert.ok(files['manifest.json']);
-  assert.ok(files[`semesters/${id}/timetable.json`]);
-  assert.ok(files[`semesters/${id}/attendance.json`]);
-  assert.ok(files[`semesters/${id}/draft.json`]);
-  assert.ok(files[`semesters/${id}/subject-settings.json`]);
-  assert.ok(files[`semesters/${id}/extra-data.json`]);
-  const restored = parsePortableFiles(files);
-  assert.equal(restored.activeId, id);
-  assert.equal(restored.semesters[0].name, 'Term 1');
-  assert.equal(restored.semesters[0].values['custom.value'], 'preserved');
-  assert.deepEqual(restored.semesters[0].subjectSettings, { [id]: { color: 'blue' } });
+test('the format is separated readable JSON and contains no permission or legacy keys', async () => {
+  const source = await files();
+  assert.ok(source['app-settings.json']);
+  assert.ok(source['semesters/index.json']);
+  for (const text of Object.values(source)) { JSON.parse(text); assert.match(text, /\n/); }
+  assert.doesNotMatch(JSON.stringify(source), /content:\/\/|nativePending|localStorage|bunkish\.timetable|legacy/);
+  assert.deepEqual(await createPortableFiles(await parsePortableFiles(source)), source);
 });
 
-test('portable import rejects missing, corrupted, and incompatible files without changing data', () => {
-  const files = createPortableFiles(snapshot());
-  const missing = { ...files };
-  delete missing[`semesters/${id}/attendance.json`];
-  assert.throws(() => parsePortableFiles(missing), /missing/);
-
-  const corrupted = { ...files, 'manifest.json': '{bad' };
-  assert.throws(() => parsePortableFiles(corrupted), /invalid JSON/);
-
-  const incompatible = { ...files, 'manifest.json': JSON.stringify({ ...JSON.parse(files['manifest.json']), schemaVersion: 2 }) };
-  assert.throws(() => parsePortableFiles(incompatible), /not supported/);
+test('missing, corrupt, oversized, foreign and checksum-mismatched data is rejected', async () => {
+  const source = await files();
+  const path = Object.keys(source).find(path => path.endsWith('/timetable.json'));
+  const missing = { ...source }; delete missing[path];
+  for (const bad of [missing, { ...source, [path]: '{bad' }, { ...source, [path]: source[path] + ' ' }, { ...source, 'foreign.json': '{}' }, { ...source, 'manifest.json': '{bad' }]) await assert.rejects(parsePortableFiles(bad));
+  const manifest = JSON.parse(source['manifest.json']);
+  await assert.rejects(parsePortableFiles({ ...source, 'manifest.json': json({ ...manifest, schemaVersion: 999 }) }), /Unsupported/);
 });
 
-test('portable import rejects duplicate semester ids and invalid active semester', () => {
-  const files = createPortableFiles(snapshot());
-  const manifest = JSON.parse(files['manifest.json']);
-  const duplicated = { ...files, 'manifest.json': JSON.stringify({ ...manifest, semesters: [manifest.semesters[0], manifest.semesters[0]] }) };
-  assert.throws(() => parsePortableFiles(duplicated), /invalid semester metadata/);
-  const invalidActive = { ...files, 'manifest.json': JSON.stringify({ ...manifest, activeSemesterId: id2 }) };
-  assert.throws(() => parsePortableFiles(invalidActive), /active semester/);
+test('valid checksums cannot bypass model and exact path validation', async () => {
+  const source = await files();
+  const path = Object.keys(source).find(path => path.endsWith('/timetable.json'));
+  await assert.rejects(parsePortableFiles(await reseal({ ...source }, path, { schemaVersion: 1, subjects: [], days: {} })));
+  const index = JSON.parse(source['semesters/index.json']);
+  for (const semesters of [[index.semesters[0], index.semesters[0]], [{ id: '../bad', name: 'Bad' }]]) {
+    await assert.rejects(parsePortableFiles(await reseal({ ...source }, 'semesters/index.json', { schemaVersion: 1, semesters })));
+  }
+  const settings = JSON.parse(source['app-settings.json']);
+  await assert.rejects(parsePortableFiles(await reseal({ ...source }, 'app-settings.json', { ...settings, activeSemesterId: 'missing' })));
+});
+
+test('non-JSON settings are rejected before serialization can silently change them', async () => {
+  const store = await memoryRepository();
+  const before = store.read();
+  for (const invalid of [{ a: NaN }, { a: undefined }, { date: new Date() }, { a: Infinity }, { callback() {} }]) {
+    await assert.rejects(async () => store.saveSettings(invalid));
+    assert.deepEqual(store.read(), before);
+  }
+});
+
+test('unavailable integrity APIs produce an actionable error before any save', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+  try { await assert.rejects(digest('data'), /HTTPS or localhost/); }
+  finally { Object.defineProperty(globalThis, 'crypto', descriptor); }
 });

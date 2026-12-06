@@ -1,0 +1,158 @@
+import { digest, json, parsePortableFiles, contentBytes } from './portable-storage.js';
+import { newId } from '../timetable/model.js';
+
+const PREFIX = 'transactions/';
+const activeFiles = files => Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith(PREFIX)));
+const hash = text => text === null ? null : digest(text);
+
+// io.apply must durably write/close/read back every write, and compare checks before mutation.
+// All recovery material is in the shared tree, never a private authoritative database.
+export function createFileStorage(io) {
+  let files;
+  let blocked = false;
+  async function load() {
+    files = await io.read();
+    blocked = Object.keys(files).some(path => path.startsWith(PREFIX));
+    if (blocked) throw Object.assign(new Error('An interrupted storage operation needs recovery. Existing files were preserved.'), { code: 'RECOVERY_REQUIRED' });
+    return activeFiles(files);
+  }
+  async function cleanup(prefix, outcome) {
+    const remaining = Object.keys(files).filter(path => path.startsWith(prefix) && path !== prefix + 'outcome.json');
+    await io.apply({ removes: remaining });
+    for (const path of remaining) delete files[path];
+    // A terminal outcome survives partial cleanup; it is always removed last.
+    await io.apply({ checks: { [prefix + 'outcome.json']: outcome }, removes: [prefix + 'outcome.json'] });
+    delete files[prefix + 'outcome.json'];
+  }
+  async function commit(next, { originalValid = true } = {}) {
+    if (!files) await load();
+    if (blocked) throw new Error('Recover the interrupted operation before saving again.');
+    const before = activeFiles(files);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(next)])].filter(path => before[path] !== next[path]);
+    if (!changed.length) return {};
+    if (changed.some(path => !/^(manifest\.json|app-settings\.json|semesters\/(index\.json|[a-f0-9-]{36}\/(timetable|attendance|draft|subject-settings)\.json))$/.test(path))) throw new Error('Unknown storage paths were preserved. Select a dedicated Bunkish dataset folder.');
+    const prefix = `${PREFIX}${newId()}/`;
+    const entries = {};
+    const staged = {};
+    for (const path of changed) {
+      const old = before[path] ?? null;
+      const value = next[path] ?? null;
+      entries[path] = { before: await hash(old), after: await hash(value) };
+      if (old !== null) staged[prefix + 'before/' + path] = old;
+      if (value !== null) staged[prefix + 'after/' + path] = value;
+    }
+    const plan = json({ schemaVersion: 1, originalValid, entries });
+    staged[prefix + 'plan.json'] = plan;
+    const seal = json({ sha256: await digest(plan) });
+    const outcome = json({ state: 'committed', manifest: await hash(next['manifest.json'] ?? null) });
+    blocked = true;
+    try {
+      const checks = Object.fromEntries(changed.map(path => [path, before[path] ?? null]));
+      // Check the root manifest even when only preparing a deletion/recovery operation.
+      checks['manifest.json'] = before['manifest.json'] ?? null;
+      await io.apply({ checks, writes: staged });
+      Object.assign(files, staged);
+      await io.apply({ writes: { [prefix + 'prepared.json']: seal } });
+      files[prefix + 'prepared.json'] = seal;
+      const writes = Object.fromEntries(changed.filter(path => next[path] !== undefined).map(path => [path, next[path]]));
+      const removes = changed.filter(path => next[path] === undefined);
+      // Native apply writes manifest.json last, after all domain documents.
+      await io.apply({ checks, writes, removes });
+      Object.assign(files, writes);
+      for (const path of removes) delete files[path];
+      await io.apply({ writes: { [prefix + 'outcome.json']: outcome } });
+      files[prefix + 'outcome.json'] = outcome;
+    } catch (error) {
+      // A lost response may follow an actual commit. Reload before any retry; never guess.
+      throw Object.assign(new Error(`${error.message} Changes are not confirmed saved. Reconnect storage to recover before retrying.`), { code: error.code || 'RECOVERY_REQUIRED' });
+    }
+    try { await cleanup(prefix, outcome); blocked = false; return {}; }
+    catch { return { warning: 'Data was saved, but transaction cleanup needs recovery before another save.' }; }
+  }
+  async function recover() {
+    files = await io.read();
+    const paths = Object.keys(files).filter(path => path.startsWith(PREFIX));
+    if (!paths.length) { blocked = false; return activeFiles(files); }
+    const prefixes = new Set(paths.map(path => path.split('/').slice(0, 2).join('/') + '/'));
+    if (prefixes.size !== 1) throw new Error('Multiple or invalid recovery journals. Files were preserved.');
+    const prefix = [...prefixes][0];
+    if (!/^transactions\/[a-f0-9-]{36}\/$/.test(prefix)) throw new Error('Invalid recovery path.');
+    const outcomeText = files[prefix + 'outcome.json'];
+    let outcome;
+    if (outcomeText !== undefined) {
+      try { outcome = JSON.parse(outcomeText); } catch { /* Torn marker: verified originals are still recoverable with explicit consent. */ }
+    }
+    if (outcome) {
+      if (!['committed', 'rolledBack'].includes(outcome.state) || outcome.manifest !== await hash(files['manifest.json'] ?? null)) throw new Error('Damaged recovery outcome. Files were preserved.');
+      const current = activeFiles(files);
+      if (Object.keys(current).length && outcome.originalValid !== false) await parsePortableFiles(current);
+      await cleanup(prefix, outcomeText);
+    } else {
+      const prepared = files[prefix + 'prepared.json'];
+      let originalValid = true;
+      if (prepared !== undefined) {
+        const planText = files[prefix + 'plan.json'];
+        let seal;
+        try { seal = JSON.parse(prepared); } catch { /* A torn preparation marker cannot publish data. */ }
+        if (seal && seal.sha256 !== await digest(planText)) throw new Error('Damaged recovery journal. Files were preserved.');
+        const plan = JSON.parse(planText);
+        if (plan.schemaVersion !== 1 || typeof plan.originalValid !== 'boolean' || !plan.entries || typeof plan.entries !== 'object' || Array.isArray(plan.entries)) throw new Error('Invalid recovery plan.');
+        originalValid = plan.originalValid !== false;
+        const candidate = activeFiles(files);
+        const writes = {};
+        const removes = [];
+        for (const [path, entry] of Object.entries(plan.entries)) {
+          if (!/^(manifest\.json|app-settings\.json|semesters\/(index\.json|[a-f0-9-]{36}\/(timetable|attendance|draft|subject-settings)\.json))$/.test(path)) throw new Error('Unsafe recovery path.');
+          const current = files[path] ?? null;
+          const currentHash = await hash(current);
+          if (currentHash !== entry.before && currentHash !== entry.after) {
+            // A truncating write (including an interrupted rollback) can leave only
+            // a prefix. Anything else may be an independent external edit.
+            const bytes = current === null ? null : contentBytes(current);
+            const staged = [files[prefix + 'before/' + path], files[prefix + 'after/' + path]].filter(value => typeof value === 'string');
+            const interrupted = current === null || (bytes && staged.some(value => {
+              const candidate = contentBytes(value);
+              return bytes.length < candidate.length && bytes.every((byte, index) => candidate[index] === byte);
+            }));
+            if (!interrupted) throw new Error(`Recovery conflicts with an externally modified file: ${path}. Existing bytes were preserved.`);
+          }
+          if (entry.before === null) { delete candidate[path]; removes.push(path); }
+          else {
+            const text = files[prefix + 'before/' + path];
+            if (typeof text !== 'string' || await digest(text) !== entry.before) throw new Error(`Damaged recovery original: ${path}`);
+            candidate[path] = writes[path] = text;
+          }
+        }
+        // Never replay an invalid dataset. An empty candidate is interrupted first setup.
+        if (Object.keys(candidate).length && originalValid) await parsePortableFiles(candidate);
+        if (!seal && !originalValid) {
+          // With a torn preparation marker, an already-corrupt original may only
+          // be retained byte-for-byte; never reconstruct it from unsealed metadata.
+          for (const [path, entry] of Object.entries(plan.entries)) {
+            if (await hash(files[path] ?? null) !== entry.before) throw new Error('Damaged recovery journal. Files were preserved.');
+          }
+        } else await io.apply({ writes, removes });
+        Object.assign(files, writes);
+        for (const path of removes) delete files[path];
+      } else {
+        // No prepared marker means the protocol never touched active files.
+        const current = activeFiles(files);
+        if (Object.keys(current).length) {
+          try { await parsePortableFiles(current); } catch { originalValid = false; }
+        }
+      }
+      const terminal = json({ state: 'rolledBack', originalValid, manifest: await hash(files['manifest.json'] ?? null) });
+      await io.apply({ writes: { [prefix + 'outcome.json']: terminal } });
+      files[prefix + 'outcome.json'] = terminal;
+      await cleanup(prefix, terminal);
+    }
+    blocked = false;
+    return activeFiles(files);
+  }
+  return { load, commit, recover, async snapshot() {
+    const snapshot = await io.read();
+    if (Object.keys(snapshot).some(path => path.startsWith(PREFIX))) throw new Error('Recover the pending operation before creating a backup.');
+    if (files && Object.keys({ ...files, ...snapshot }).some(path => files[path] !== snapshot[path])) throw new Error('Storage files changed outside Bunkish. Reconnect before continuing.');
+    return snapshot;
+  }, get blocked() { return blocked; } };
+}

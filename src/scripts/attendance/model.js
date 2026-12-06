@@ -140,7 +140,7 @@ function listTrackedDates(timetable, attendance, now) {
   return dates;
 }
 
-// Freeze elapsed classes before a timetable can change. Optional history keeps v1 data readable.
+// Freeze elapsed classes before a timetable can change.
 export function captureAttendanceHistory(timetable, attendance, now = new Date()) {
   if (!timetable && !attendance?.historyPending) return attendance;
   const next = cloneAttendance(attendance || newAttendance(getStartedOn(timetable, attendance, localDateIso(now))));
@@ -198,7 +198,7 @@ export function getHistoricalClasses(attendance, date) {
   const classes = (attendance?.history?.[date] || []).map(item => ({
     ...item, status: attendance.records[date]?.[item.entry.id] || 'unverified',
   }));
-  // Keep legacy overrides visible even when their timetable entry no longer exists.
+  // Keep overrides visible after their timetable entry has been removed.
   for (const [id, status] of Object.entries(attendance?.records?.[date] || {})) {
     if (!classes.some(item => item.entry.id === id)) classes.push({
       entry: { id }, subject: { name: 'Historical class', icon: 'calendar-check' }, status,

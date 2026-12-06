@@ -1,7 +1,7 @@
+import { memoryRepository } from './helpers/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setupSettings } from '../src/scripts/settings/controller.js';
-import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 
 function element() {
   return { events: {}, innerHTML: '', textContent: '', hidden: true, open: false,
@@ -9,12 +9,8 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-function screen(restoration = null, { onChange = async () => {} } = {}) {
-  const local = new Map();
-  const semesters = createSemesterStorage({ platform: 'web', local: {
-    getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value),
-    removeItem: key => local.delete(key),
-  } });
+async function screen(restoration = null, { onChange = async () => {} } = {}) {
+  const semesters = await memoryRepository();
   const content = element();
   const dialog = element();
   const body = element();
@@ -47,7 +43,7 @@ function screen(restoration = null, { onChange = async () => {} } = {}) {
 }
 
 test('Settings lists customizable semesters, switches the active one, and keeps IDs when renamed', async () => {
-  const app = screen();
+  const app = await screen();
   assert.match(app.content.innerHTML, /Settings/);
   await app.click('semesters');
   assert.match(app.content.innerHTML, /Semester 1/);
@@ -67,7 +63,7 @@ test('Settings lists customizable semesters, switches the active one, and keeps 
 });
 
 test('deletion requires a warning and explicit confirmation, and can be cancelled', async () => {
-  const app = screen();
+  const app = await screen();
   const original = app.semesters.read().activeId;
   await app.click('semesters');
   await app.click('options', original);
@@ -86,9 +82,9 @@ test('deletion requires a warning and explicit confirmation, and can be cancelle
 });
 
 test('switching waits for an in-progress save and invalid names remain editable', async () => {
-  const app = screen();
+  const app = await screen();
   const original = app.semesters.read().activeId;
-  const second = app.semesters.create('Second');
+  const second = await app.semesters.create('Second');
   app.setBusy(true);
   await app.click('switch', second);
   assert.equal(app.semesters.read().activeId, original);
@@ -105,7 +101,7 @@ test('switching waits for an in-progress save and invalid names remain editable'
 test('restore selects and validates before confirmation, and cancellation keeps existing data', async () => {
   let restores = 0;
   let selections = 0;
-  const app = screen({ async select() {
+  const app = await screen({ async select() {
     selections++;
     return { semesters: 2, async restore() { restores++; } };
   } });
@@ -126,7 +122,7 @@ test('restore selects and validates before confirmation, and cancellation keeps 
 });
 
 test('restore commit failures stay visible and keep the dialog open', async () => {
-  const app = screen({ async select() { return { semesters: 1, async restore() { throw new Error('Storage is full'); } }; } });
+  const app = await screen({ async select() { return { semesters: 1, async restore() { throw new Error('Storage is full'); } }; } });
   await app.click('restore');
   await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
   assert.equal(app.dialog.open, true);
@@ -135,12 +131,12 @@ test('restore commit failures stay visible and keep the dialog open', async () =
 
 
 test('invalid selection and picker cancellation never show a replacement confirmation', async () => {
-  const app = screen({ async select() { throw new Error('Backup is corrupted. Existing data was not changed.'); } });
+  const app = await screen({ async select() { throw new Error('Backup is corrupted. Existing data was not changed.'); } });
   await app.click('restore');
   assert.equal(app.dialog.open, false);
   assert.match(app.content.innerHTML, /Backup is corrupted/);
   assert.equal(app.changes.length, 0);
-  const cancelled = screen({ async select() { return null; } });
+  const cancelled = await screen({ async select() { return null; } });
   await cancelled.click('restore');
   assert.equal(cancelled.dialog.open, false);
   assert.equal(cancelled.changes.length, 0);
@@ -149,7 +145,7 @@ test('invalid selection and picker cancellation never show a replacement confirm
 test('busy views block backup selection and confirmation', async () => {
   let selections = 0;
   let restores = 0;
-  const app = screen({ async select() { selections++; return { semesters: 1, restore() { restores++; } }; } });
+  const app = await screen({ async select() { selections++; return { semesters: 1, restore() { restores++; } }; } });
   app.setBusy(true);
   await app.click('restore');
   assert.equal(selections, 0);
@@ -165,7 +161,7 @@ test('busy views block backup selection and confirmation', async () => {
 test('a view reload error after commit reports successful restoration with restart instructions', async t => {
   t.mock.method(console, 'error', () => {});
   let committed = false;
-  const app = screen({ async select() { return { semesters: 1, restore() { committed = true; } }; } }, {
+  const app = await screen({ async select() { return { semesters: 1, restore() { committed = true; } }; } }, {
     async onChange(id, options) { assert.equal(options.force, true); throw new Error('View failed to mount'); },
   });
   await app.click('restore');

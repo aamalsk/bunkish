@@ -43,7 +43,7 @@ test('pending classes do not create history until started or manually marked', (
   assert.equal(getHistoricalClasses(attendance, '2026-12-02').length, 2);
 });
 
-test('legacy orphan records remain editable without fabricating class details', () => {
+test('orphan records remain editable without fabricating class details', () => {
   let attendance = newAttendance('2025-01-01');
   attendance.records = { '2025-01-01': { missing: 'absent' } };
   attendance.history = { '2025-01-01': [] };
@@ -54,7 +54,7 @@ test('legacy orphan records remain editable without fabricating class details', 
   assert.throws(() => validateAttendance({ ...attendance, history: { '2025-01-01': [{ entry: {} }] } }));
 });
 
-test('legacy records predating the saved timetable never borrow its class details', () => {
+test('records predating the saved timetable never borrow its class details', () => {
   const timetable = schedule();
   let attendance = newAttendance('2026-11-25');
   attendance = markClassAttendance(attendance, '2026-11-25', 'a', 'absent');

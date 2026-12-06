@@ -9,7 +9,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(TimetableStoragePlugin.class);
+        registerPlugin(DatasetStoragePlugin.class);
         registerPlugin(RestoreStoragePlugin.class);
         registerPlugin(BackNavigationPlugin.class);
         super.onCreate(savedInstanceState);

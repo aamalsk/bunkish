@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAndroidStorage } from '../src/scripts/storage/android-storage.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
+import { timetable } from './helpers/storage.js';
+
+test('Android selects and accepts one shared dataset without accessing browser persistence', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Private browser storage must not be accessed'); } });
+  try {
+    const files = {};
+    let granted = false;
+    let accepted = 0;
+    const plugin = {
+      async selectFolder() { granted = true; return {}; },
+      async acceptFolder() { accepted++; },
+      async read() { if (!granted) throw Object.assign(new Error('Reconnect'), { code: 'ACCESS_REVOKED' }); return { files: { ...files } }; },
+      async apply({ checks = {}, writes = {}, removes = [] }) {
+        if (!granted) throw Object.assign(new Error('Reconnect'), { code: 'ACCESS_REVOKED' });
+        for (const [path, value] of Object.entries(checks)) assert.equal(files[path] ?? null, value);
+        Object.assign(files, writes);
+        for (const path of removes) delete files[path];
+      },
+      async createBackup({ files: snapshot }) { assert.deepEqual(snapshot, files); return {}; },
+    };
+    const store = createSemesterStorage({ platform: 'android', backend: createAndroidStorage(plugin) });
+    await assert.rejects(store.prepare(), { code: 'ACCESS_REVOKED' });
+    assert.deepEqual(files, {});
+    await store.connect();
+    assert.equal(accepted, 1);
+    await store.stores(store.read().activeId).timetable.save(timetable());
+    await store.createBackup();
+    const before = { ...files };
+    granted = false;
+    await assert.rejects(store.rename(store.read().activeId, 'Unsaved'), { code: 'ACCESS_REVOKED' });
+    assert.deepEqual(files, before);
+    const reinstalled = createSemesterStorage({ platform: 'android', backend: createAndroidStorage(plugin) });
+    await reinstalled.connect();
+    assert.deepEqual(reinstalled.read(), store.read());
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  }
+});

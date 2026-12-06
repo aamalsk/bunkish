@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from '../timetable/render.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {} } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {} } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -28,9 +28,14 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       <p class="settings-description">Manage your semesters and app preferences.</p>
       <div class="settings-list"><button class="settings-row settings-option" data-settings-action="semesters">
         <span class="settings-option-label">${icon('school')}<span>Semesters</span></span>
+      </button><button class="settings-row settings-option" data-settings-action="backup">
+        <span class="settings-option-label">${icon('database')}<span>Create backup</span></span>
+      </button><button class="settings-row settings-option" data-settings-action="storage">
+        <span class="settings-option-label">${icon('database')}<span>Reconnect or select storage folder</span></span>
       </button><button class="settings-row settings-option" data-settings-action="restore">
         <span class="settings-option-label">${icon('restore')}<span>Restore from folder or ZIP file</span></span>
       </button></div>`}
+      ${semesters.warning ? `<p class="settings-message" role="status">${escapeHtml(semesters.warning)}</p>` : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
   }
@@ -105,6 +110,17 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       } else if (action === 'back') {
         showMainPage();
       }
+      if (action === 'storage') await onReconnect();
+      if (action === 'backup') {
+        if (isBusy()) throw new Error('Wait for pending saves, or resolve unsaved changes before creating a backup.');
+        busy = true;
+        message = 'Creating and validating backup…';
+        render();
+        try {
+          const result = await semesters.createBackup();
+          message = result?.cancelled ? 'Backup cancelled.' : 'Backup saved and verified.';
+        } finally { busy = false; render(); }
+      }
       if (action === 'add') nameForm();
       if (action === 'restore' && restoration) {
         if (isBusy()) throw new Error('Please wait for the current save or folder selection to finish.');
@@ -114,7 +130,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         try {
           pendingRestore = await restoration.select();
           message = '';
-          if (pendingRestore) open('Replace existing data?', `<p>This validated backup contains ${pendingRestore.semesters} semester(s). It will replace all current semesters, attendance, timetables, drafts and subject settings. This cannot be undone.</p><button class="danger-button" data-restore-action="confirm">Replace data</button><button class="outline-button" data-restore-action="cancel">Cancel</button>`);
+          if (pendingRestore) open('Replace existing data?', `<p>This validated backup contains ${pendingRestore.semesters} semester(s). It will replace all current semesters, attendance, timetables, drafts, subject settings and application preferences. This cannot be undone.</p><button class="danger-button" data-restore-action="confirm">Replace data</button><button class="outline-button" data-restore-action="cancel">Cancel</button>`);
         } finally { busy = false; render(); }
       }
       if (action === 'switch' && id !== semesters.read().activeId) await change(() => semesters.activate(id));
@@ -140,7 +156,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       if (action === 'confirm-delete') {
         const item = semesters.read().semesters.find(semester => semester.id === id);
         dialog.close();
-        open('Delete semester?', `<p>Delete <strong>${escapeHtml(item.name)}</strong>? Its subjects, timetable, attendance records, subject settings and unfinished drafts will be removed from this device. This cannot be undone.</p>
+        open('Delete semester?', `<p>Delete <strong>${escapeHtml(item.name)}</strong>? Its subjects, timetable, attendance records, subject settings and unfinished drafts will be removed from your storage folder. This cannot be undone.</p>
           <button class="danger-button" data-semester-action="delete" data-id="${id}">Delete semester and data</button>
           <button class="outline-button semester-cancel" data-semester-action="cancel">Keep semester</button>`);
       }
@@ -163,10 +179,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     const id = event.target.dataset.id;
     const name = new root.defaultView.FormData(event.target).get('name');
     try {
-      await change(() => {
-        if (id) semesters.rename(id, name);
-        else semesters.create(name);
-      });
+      await change(() => id ? semesters.rename(id, name) : semesters.create(name));
     } catch (problem) { report(problem); }
   });
   dialog.querySelector('[data-close-dialog]').addEventListener('click', () => {
