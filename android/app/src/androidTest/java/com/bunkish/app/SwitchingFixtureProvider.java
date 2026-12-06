@@ -31,8 +31,12 @@ public class SwitchingFixtureProvider extends ContentProvider {
             throw new IllegalArgumentException("Not an isolated test fixture");
         }
         if (!method.equals("fixture") && !method.equals("prepare") && !method.equals("grant")
-            && !method.equals("revoke") && !method.equals("cleanup")) {
+            && !method.equals("revoke") && !method.equals("cleanup") && !method.equals("arm-write-edit")) {
             throw new IllegalArgumentException("Unknown fixture call");
+        }
+        if (method.equals("arm-write-edit") && (!extras.getString("onWrite", "").matches("(manifest|app-settings)\\.json")
+            || !extras.getString("target", "").matches("(manifest|app-settings)\\.json"))) {
+            throw new IllegalArgumentException("Not a fixture document");
         }
         Bundle request = new Bundle(extras);
         request.putString("package", TARGET);

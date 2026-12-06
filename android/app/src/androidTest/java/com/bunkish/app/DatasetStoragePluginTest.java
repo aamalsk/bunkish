@@ -85,6 +85,50 @@ public class DatasetStoragePluginTest {
             .put("writes", new JSObject().put("app-settings.json", after)));
         plugin.apply(call); return call;
     }
+    private void editOnWrite(String onWrite, String target) {
+        Bundle args = new Bundle();
+        args.putString("authority", AUTHORITY); args.putString("id", run + "/A");
+        args.putString("onWrite", onWrite); args.putString("target", target);
+        args.putString("text", "{\"external\":true}\n");
+        context.getContentResolver().call(Uri.parse("content://" + AUTHORITY + ".fixtures"), "arm-write-edit", null, args);
+    }
+    @Test public void recoveryRejectsEditsInsideProviderOpenWithoutTruncatingThem() throws Exception {
+        Uri a = folder("A"); String token = stage(a); JSONObject original = files(token);
+        activate(token, original).success();
+        editOnWrite("app-settings.json", "app-settings.json");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Call call = new Call(new JSObject().put("connection", token).put("recovery", true).put("checks", original)
+                .put("writes", new JSObject().put("app-settings.json", "{\"rolledBack\":true}\n")));
+            plugin.apply(call);
+            assertNotNull("Recovery must reject the external edit", call.failure);
+            assertTrue(call.failure, call.failure.contains("RECOVERY_CONFLICT"));
+            assertEquals("{\"external\":true}\n", files(token).getString("app-settings.json"));
+            assertEquals(original.getString("manifest.json"), files(token).getString("manifest.json"));
+        }
+    }
+    @Test public void recoveryRechecksManifestWhenOpeningADomainFile() throws Exception {
+        Uri a = folder("A"); String token = stage(a); JSONObject original = files(token);
+        activate(token, original).success();
+        editOnWrite("app-settings.json", "manifest.json");
+        Call call = new Call(new JSObject().put("connection", token).put("recovery", true).put("checks", original)
+            .put("writes", new JSObject().put("app-settings.json", "{\"rolledBack\":true}\n").put("manifest.json", "{}\n")));
+        plugin.apply(call);
+        assertNotNull(call.failure);
+        assertTrue(call.failure, call.failure.contains("RECOVERY_CONFLICT"));
+        assertEquals("{\"external\":true}\n", files(token).getString("manifest.json"));
+        assertEquals(original.getString("app-settings.json"), files(token).getString("app-settings.json"));
+    }
+    @Test public void recoveryWithUnchangedSnapshotWritesAndCanBeRepeated() throws Exception {
+        Uri a = folder("A"); String token = stage(a); JSONObject original = files(token);
+        activate(token, original).success();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Call call = new Call(new JSObject().put("connection", token).put("recovery", true).put("checks", files(token))
+                .put("writes", new JSObject().put("app-settings.json", "{\"rolledBack\":true}\n")));
+            plugin.apply(call); call.success();
+            assertEquals("{\"rolledBack\":true}\n", files(token).getString("app-settings.json"));
+            assertEquals(original.getString("manifest.json"), files(token).getString("manifest.json"));
+        }
+    }
     @After public void cleanup() {
         RuntimeException failure = null;
         for (String authority : new String[] { AUTHORITY, AUTHORITY + ".other" }) {

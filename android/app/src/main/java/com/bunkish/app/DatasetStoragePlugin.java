@@ -34,6 +34,11 @@ import org.json.JSONObject;
 /** Only permission references and temporary ZIPs are private. All dataset writes use SAF. */
 @CapacitorPlugin(name = "DatasetStorage")
 public class DatasetStoragePlugin extends Plugin {
+    private static class RecoveryConflictException extends IOException {
+        RecoveryConflictException(String path) {
+            super("Recovery conflict: storage changed outside Bunkish (" + path + "). Recovery stopped. Keep the folder and its transaction files, close other editors, and reconnect before retrying.");
+        }
+    }
     private static class ActiveFolderUnavailableException extends IOException {
         ActiveFolderUnavailableException(String message) { super(message); }
     }
@@ -117,7 +122,7 @@ public class DatasetStoragePlugin extends Plugin {
                 catch (Exception error) {
                     documents.clear();
                     call.reject(error.getMessage() == null ? "Storage operation failed. Existing data was preserved." : error.getMessage(),
-                        connectionUncertain ? "CONNECTION_UNCERTAIN" : error instanceof ActiveFolderUnavailableException ? "ACTIVE_FOLDER_UNAVAILABLE" : error instanceof SecurityException ? "ACCESS_REVOKED" : "STORAGE_ERROR", error);
+                        connectionUncertain ? "CONNECTION_UNCERTAIN" : error instanceof RecoveryConflictException ? "RECOVERY_CONFLICT" : error instanceof ActiveFolderUnavailableException ? "ACTIVE_FOLDER_UNAVAILABLE" : error instanceof SecurityException ? "ACCESS_REVOKED" : "STORAGE_ERROR", error);
                 } finally { operationTree = null; }
             }
         });
@@ -206,10 +211,28 @@ public class DatasetStoragePlugin extends Plugin {
         }
         return parent;
     }
-    private void write(Uri uri, byte[] bytes) throws Exception {
-        try (ParcelFileDescriptor descriptor = getContext().getContentResolver().openFileDescriptor(uri, "rwt")) {
+    private void write(Uri uri, byte[] bytes, String path, JSONObject recoveryChecks) throws Exception {
+        // Recovery opens without truncation: a provider can change bytes inside
+        // openFileDescriptor, after all path-based checks have passed.
+        try (ParcelFileDescriptor descriptor = getContext().getContentResolver().openFileDescriptor(uri, recoveryChecks == null ? "rwt" : "rw")) {
             if (descriptor == null || !OsConstants.S_ISREG(Os.fstat(descriptor.getFileDescriptor()).st_mode)) {
                 throw new IOException("This provider cannot provide durable local file storage. Select a local shared folder.");
+            }
+            if (recoveryChecks != null) {
+                verifyRecoveryChecks(recoveryChecks);
+                java.io.ByteArrayOutputStream observed = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int length;
+                while ((length = Os.pread(descriptor.getFileDescriptor(), buffer, 0, buffer.length, observed.size())) > 0) {
+                    observed.write(buffer, 0, length);
+                    if (observed.size() > BackupArchive.MAX_FILE_BYTES) throw new RecoveryConflictException(path);
+                }
+                String expected = recoveryChecks.isNull(path) ? null : recoveryChecks.getString(path);
+                if (!Objects.equals(textOrCorrupt(observed.toByteArray()), expected)) throw new RecoveryConflictException(path);
+                // This still cannot exclude a writer after the final read. SAF
+                // has no CAS or mandatory lock; never describe this as atomic.
+                Os.lseek(descriptor.getFileDescriptor(), 0, OsConstants.SEEK_SET);
+                Os.ftruncate(descriptor.getFileDescriptor(), 0);
             }
             try (FileOutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
                 output.write(bytes);
@@ -217,7 +240,24 @@ public class DatasetStoragePlugin extends Plugin {
                 output.getFD().sync();
             }
         }
-        if (!java.util.Arrays.equals(bytes, readBytes(uri))) throw new IOException("Storage write verification failed. Changes are not confirmed saved.");
+        if (!java.util.Arrays.equals(bytes, readBytes(uri))) {
+            if (recoveryChecks != null) throw new RecoveryConflictException(path);
+            throw new IOException("Storage write verification failed. Changes are not confirmed saved.");
+        }
+    }
+    private void verifyRecoveryChecks(JSONObject checks) throws Exception {
+        documents.clear();
+        JSObject actual = new JSObject();
+        readChildren(root(), "", actual, new int[] { 0, 0 });
+        for (Iterator<String> keys = actual.keys(); keys.hasNext();) {
+            String path = keys.next();
+            if (!checks.has(path)) throw new RecoveryConflictException(path);
+        }
+        for (Iterator<String> keys = checks.keys(); keys.hasNext();) {
+            String path = keys.next();
+            String expected = checks.isNull(path) ? null : checks.getString(path);
+            if (!Objects.equals(actual.has(path) ? actual.getString(path) : null, expected)) throw new RecoveryConflictException(path);
+        }
     }
     private void pruneEmpty(String path) throws Exception {
         Uri uri = document(path, false);
@@ -243,7 +283,10 @@ public class DatasetStoragePlugin extends Plugin {
                 requireIndependentCandidate(candidate);
             }
             JSONObject checks = call.getObject("checks", new JSObject());
-            for (Iterator<String> keys = checks.keys(); keys.hasNext();) {
+            boolean recovery = Boolean.TRUE.equals(call.getBoolean("recovery", false));
+            JSONObject recoveryChecks = recovery ? new JSONObject(checks.toString()) : null;
+            if (recovery) verifyRecoveryChecks(recoveryChecks);
+            else for (Iterator<String> keys = checks.keys(); keys.hasNext();) {
                 String path = keys.next();
                 Uri uri = document(path, false);
                 String actual = uri == null ? null : textOrCorrupt(readBytes(uri));
@@ -259,22 +302,39 @@ public class DatasetStoragePlugin extends Plugin {
             // Remove old domain files before publishing the new manifest.
             for (int index = 0; index < removes.length(); index++) {
                 String path = removes.getString(index);
+                if (recovery) verifyRecoveryChecks(recoveryChecks);
                 Uri uri = document(path, false);
+                // SAF deletion is also unconditional. An external write after
+                // this check cannot be excluded, including final journal cleanup.
                 if (uri != null && !DocumentsContract.deleteDocument(getContext().getContentResolver(), uri)) throw new IOException("Could not remove " + path);
                 documents.remove(path);
+                if (recovery) { recoveryChecks.put(path, JSONObject.NULL); verifyRecoveryChecks(recoveryChecks); }
                 String[] parts = path.split("/");
                 if (parts.length >= 3 && (parts[0].equals("transactions") || parts[0].equals("semesters"))) emptyCandidates.add(parts[0] + "/" + parts[1]);
             }
             for (String path : paths) {
                 String text = writes.getString(path);
+                if (recovery) {
+                    verifyRecoveryChecks(recoveryChecks);
+                    if (!recoveryChecks.has(path)) throw new RecoveryConflictException(path);
+                    if (text.equals(recoveryChecks.optString(path, null))) continue;
+                }
                 byte[] bytes = text.startsWith(CORRUPT_PREFIX)
                     ? android.util.Base64.decode(text.substring(CORRUPT_PREFIX.length()), android.util.Base64.NO_WRAP)
                     : text.getBytes(StandardCharsets.UTF_8);
                 if (bytes.length > BackupArchive.MAX_FILE_BYTES) throw new IOException("Storage file exceeds the supported size limit.");
-                write(document(path, true), bytes);
+                Uri uri = document(path, true);
+                if (recovery && recoveryChecks.isNull(path)) {
+                    // Creation publishes an empty file before its first write.
+                    // Check it just like an existing document.
+                    recoveryChecks.put(path, "");
+                }
+                write(uri, bytes, path, recoveryChecks);
+                if (recovery) { recoveryChecks.put(path, text); verifyRecoveryChecks(recoveryChecks); }
             }
             for (String path : emptyCandidates) pruneEmpty(path);
             if (!emptyCandidates.isEmpty()) pruneEmpty("transactions");
+            if (recovery) verifyRecoveryChecks(recoveryChecks);
             return new JSObject();
         });
     }

@@ -24,6 +24,9 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
     private static final String[] COLUMNS = { Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
         Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE };
     private File base;
+    private String editOnWrite;
+    private String editTarget;
+    private String editText;
 
     @Override public boolean onCreate() {
         try {
@@ -110,6 +113,11 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
             Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
     }
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal) throws FileNotFoundException {
+        if (id.equals(editOnWrite) && mode.contains("w")) {
+            editOnWrite = null;
+            try { write(file(editTarget), editText); }
+            catch (java.io.IOException error) { throw new FileNotFoundException(error.getMessage()); }
+        }
         return ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.parseMode(mode));
     }
     @Override public Bundle call(String method, String arg, Bundle extras) {
@@ -128,7 +136,11 @@ public class SwitchingDocumentsProvider extends DocumentsProvider {
                 write(new File(directory, "manifest.json"), "{\"fixture\":\"" + id + "\"}\n");
                 write(new File(directory, "app-settings.json"), "{}\n");
             }
-            if (method.equals("fixture") || method.equals("grant")) {
+            if (method.equals("arm-write-edit")) {
+                editOnWrite = id + "/" + extras.getString("onWrite");
+                editTarget = id + "/" + extras.getString("target");
+                editText = extras.getString("text");
+            } else if (method.equals("fixture") || method.equals("grant")) {
                 getContext().grantUriPermission(extras.getString("package"), tree,
                     rw | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             } else if (method.equals("revoke")) getContext().revokeUriPermission(tree, rw);

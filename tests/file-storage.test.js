@@ -284,6 +284,63 @@ test('recovery does not overwrite an independent external edit after preparation
   assert.deepEqual(io.files, before);
 });
 
+test('recovery rechecks validated snapshots at rollback, outcome and cleanup boundaries', async () => {
+  const { original } = await fixture();
+  const interrupted = disk(original);
+  const store = createSemesterStorage({ backend: createFileStorage(interrupted) });
+  await store.prepare();
+  interrupted.fail(8);
+  await assert.rejects(store.rename(store.read().activeId, 'Changed'));
+  interrupted.resume();
+  const journal = Object.keys(interrupted.files).find(path => path.endsWith('/before/semesters/index.json'));
+  assert.ok(journal);
+  // Each apply is after candidate validation: rollback, terminal marker,
+  // removal of originals, and finally removal of the terminal marker.
+  for (const boundary of [1, 2, 3, 4]) {
+    for (const target of ['semesters/index.json', 'manifest.json', ...(boundary <= 3 ? [journal] : [])]) {
+      const io = disk(interrupted.files);
+      const apply = io.apply;
+      let calls = 0;
+      let atConflict;
+      io.apply = async operation => {
+        assert.equal(operation.recovery, true, 'Recovery must enable the native mutation checks');
+        assert.ok(Object.hasOwn(operation.checks, 'manifest.json'));
+        if (++calls === boundary) {
+          io.files[target] += ' ';
+          atConflict = structuredClone(io.files);
+        }
+        return apply(operation);
+      };
+      const recovery = createRawFileStorage(io);
+      await assert.rejects(recovery.recover(), /conflicting external edit/, `${boundary}: ${target}`);
+      assert.deepEqual(io.files, atConflict, 'Conflict must not mutate files or remove any more recovery material');
+      assert.equal(recovery.blocked, true);
+      assert.ok(Object.keys(io.files).some(path => path.startsWith('transactions/')));
+      if (boundary === 1) {
+        await assert.rejects(recovery.recover(), /externally modified|Damaged/);
+        assert.deepEqual(io.files, atConflict, 'Repeated recovery must preserve the same conflict');
+      }
+    }
+  }
+});
+
+test('an external file created after validation cannot be removed by initialization rollback', async () => {
+  const io = disk();
+  const store = createSemesterStorage({ backend: createFileStorage(io) });
+  io.fail(8);
+  await assert.rejects(store.prepare());
+  io.resume();
+  const recovery = createRawFileStorage(io);
+  let before;
+  await assert.rejects(recovery.recover({ validate: async () => {
+    io.files['manifest.json'] = '{"external":"keep"}';
+    before = structuredClone(io.files);
+  } }), /conflicting external edit/);
+  assert.deepEqual(io.files, before);
+  await assert.rejects(recovery.recover(), /externally modified/);
+  assert.deepEqual(io.files, before);
+});
+
 test('a write split inside a UTF-8 character recovers from the exact shared originals', async () => {
   const { original } = await fixture();
   const io = disk(original);

@@ -92,6 +92,24 @@ test('configured but inaccessible Android storage still requires recovery at lau
   assert.throws(() => storage.read(), /Connect a valid storage folder/);
 });
 
+test('recovery conflicts stay visible and keep the recovery screen open for repeated attempts', async () => {
+  const message = 'Recovery conflict: manifest.json changed outside Bunkish. Keep the folder and its transaction files. Close other editors before reconnecting and retrying.';
+  let attempts = 0;
+  const storage = {
+    async prepare() { throw new Error('Interrupted transaction'); },
+    async recover() { attempts++; throw Object.assign(new Error(message), { code: 'RECOVERY_CONFLICT' }); },
+  };
+  const app = await screen(storage);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await app.click('Recover interrupted operation');
+    assert.equal(attempts, attempt);
+    assert.equal(app.opened, false);
+    assert.equal(app.view.hidden, true);
+    assert.equal(app.status.textContent, message);
+    assert.ok(app.shell.children.at(-1).children.some(child => child.textContent === message));
+  }
+});
+
 test('back can cancel deferred setup but cannot dismiss an active folder operation', async () => {
   let state;
   let complete;

@@ -6,6 +6,8 @@ const activeFiles = files => Object.fromEntries(Object.entries(files).filter(([p
 const hash = text => text === null ? null : digest(text);
 
 // io.apply must durably write/close/read back every write, and compare checks before mutation.
+// Recovery also requests checks at each native mutation and after the batch;
+// SAF checks and writes are separate operations, not an atomic compare-and-write.
 // All recovery material is in the shared tree, never a private authoritative database.
 export function createFileStorage(io) {
   let files;
@@ -18,10 +20,11 @@ export function createFileStorage(io) {
   }
   async function cleanup(prefix, outcome, checkFiles = false) {
     const remaining = Object.keys(files).filter(path => path.startsWith(prefix) && path !== prefix + 'outcome.json');
-    await io.apply({ checks: checkFiles ? { ...files } : {}, removes: remaining });
+    const checks = () => checkFiles ? { ...files, 'manifest.json': files['manifest.json'] ?? null } : {};
+    await io.apply({ recovery: checkFiles, checks: checks(), removes: remaining });
     for (const path of remaining) delete files[path];
     // A terminal outcome survives partial cleanup; it is always removed last.
-    await io.apply({ checks: { ...(checkFiles ? files : {}), [prefix + 'outcome.json']: outcome }, removes: [prefix + 'outcome.json'] });
+    await io.apply({ recovery: checkFiles, checks: { ...checks(), [prefix + 'outcome.json']: outcome }, removes: [prefix + 'outcome.json'] });
     delete files[prefix + 'outcome.json'];
   }
   async function commit(next, { originalValid = true } = {}) {
@@ -77,7 +80,8 @@ export function createFileStorage(io) {
     // Recheck every observed document at the native mutation boundary, including
     // journal originals. Hash verification alone leaves a read/write race.
     const apply = ({ writes = {}, removes = [] }) => io.apply({
-      checks: { ...Object.fromEntries([...Object.keys(writes), ...removes].map(path => [path, null])), ...files },
+      recovery: true,
+      checks: { ...Object.fromEntries([...Object.keys(writes), ...removes].map(path => [path, null])), ...files, 'manifest.json': files['manifest.json'] ?? null },
       writes, removes,
     });
     const prefixes = new Set(paths.map(path => path.split('/').slice(0, 2).join('/') + '/'));
@@ -122,7 +126,7 @@ export function createFileStorage(io) {
               const candidate = contentBytes(value);
               return bytes.length < candidate.length && bytes.every((byte, index) => candidate[index] === byte);
             }));
-            if (!interrupted) throw new Error(`Recovery conflicts with an externally modified file: ${path}. Existing bytes were preserved.`);
+            if (!interrupted) throw Object.assign(new Error(`Recovery conflicts with an externally modified file: ${path}. Keep the folder and its transaction files. Close other editors before reconnecting and retrying.`), { code: 'RECOVERY_CONFLICT' });
           }
           if (entry.before === null) { delete candidate[path]; removes.push(path); }
           else {

@@ -71,7 +71,7 @@ export async function openStorage(root, status, storage, {
       selectionNotice = root.createElement('p');
       selectionNotice.setAttribute('role', 'status');
       const folder = storage.selectionRecovery.folder?.replace(/^com\.android\.externalstorage\.documents:/, '') || 'the selected folder';
-      selectionNotice.textContent = `${folder} contains an interrupted operation. Recover data using verified originals before opening it. Incomplete changes will be rolled back. Cancel keeps the recovery files and your current connection.`;
+      selectionNotice.textContent = `${folder} contains an interrupted operation. Close other apps editing this folder before recovery. Recover data using verified originals before opening it. Incomplete changes will be rolled back. Cancel keeps the recovery files and your current connection.`;
       selectionDialog.append(heading, selectionNotice);
       panel.append(selectionDialog);
       button('Recover data', () => storage.recoverSelection(), { selectedRecovery: true, target: selectionDialog });
@@ -100,7 +100,7 @@ export async function openStorage(root, status, storage, {
           if (await operation() === false) return;
           finish(true);
         } catch (error) {
-          const message = `${error.message} Existing files were preserved.`;
+          const message = error.code === 'RECOVERY_CONFLICT' ? error.message : `${error.message} Existing files were preserved.`;
           notice.textContent = message;
           if (selectionNotice) selectionNotice.textContent = message;
           status.textContent = message;
@@ -136,7 +136,7 @@ export async function openStorage(root, status, storage, {
     }
     button('Retry folder access', () => storage.reload ? storage.reload() : storage.prepare(), { recovery: true });
     button('Recover interrupted operation', async () => {
-      if (!root.defaultView.confirm(`Recover ${recoveryLabel} using verified originals? A damaged or incomplete transaction will be rolled back and changes from that operation will be lost. If originals cannot be verified, nothing will be overwritten.`)) return false;
+      if (!root.defaultView.confirm(`Recover ${recoveryLabel} using verified originals? Close other apps editing this folder first. A damaged or incomplete transaction will be rolled back and changes from that operation will be lost. If originals cannot be verified, nothing will be overwritten.`)) return false;
       await storage.recover();
     }, { recovery: true });
     button('Restore from folder or ZIP file', async () => {
