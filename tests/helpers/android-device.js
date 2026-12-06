@@ -57,7 +57,7 @@ export function device(folders) {
         return disk.backupResult ?? { verified: true };
       },
     };
-    return { plugin, store: createSemesterStorage({ platform: 'android', backend: createAndroidStorage(plugin) }) };
+    return { plugin, store: createSemesterStorage({ backend: createAndroidStorage(plugin) }) };
   };
   return disk;
 }

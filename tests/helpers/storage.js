@@ -14,7 +14,7 @@ export function memoryBackend(initial = {}) {
   };
 }
 export async function memoryRepository(initial = {}) {
-  const repository = createSemesterStorage({ platform: 'web', backend: memoryBackend(initial) });
+  const repository = createSemesterStorage({ backend: memoryBackend(initial) });
   await repository.prepare();
   return repository;
 }
@@ -30,7 +30,6 @@ export function memoryTimetable() {
   let value = null;
   let draft = null;
   return {
-    native: false,
     async read() { return { connected: true, data: structuredClone(value) }; },
     async save(next) { value = validateTimetable(structuredClone(next)); draft = null; },
     async clear() { value = null; },

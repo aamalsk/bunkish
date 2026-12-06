@@ -1,13 +1,10 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { requireNativePlugin } from '../native-plugins.js';
 import { parsePortableFiles } from './portable-storage.js';
 
-const NativeStorage = registerPlugin('RestoreStorage');
-
-export function createRestoreSource({ platform = Capacitor.getPlatform(), plugin = NativeStorage } = {}) {
+export function createRestoreSource({ plugin } = {}) {
   return {
     async select() {
-      if (platform !== 'android') throw new Error('Folder and ZIP restoration is available in the Android app.');
-      return plugin.selectBackup();
+      return (plugin || requireNativePlugin('RestoreStorage')).selectBackup();
     },
   };
 }

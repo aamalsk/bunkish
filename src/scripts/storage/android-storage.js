@@ -1,7 +1,6 @@
-import { registerPlugin } from '@capacitor/core';
+import { requireNativePlugin } from '../native-plugins.js';
 import { createFileStorage } from './file-storage.js';
-const Native = registerPlugin('DatasetStorage');
-export function createAndroidStorage(plugin = Native) {
+export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorage')) {
   function connection(token, folder) {
     return { token, folder, storage: createFileStorage({
       async read() { return (await plugin.read({ connection: token })).files; },

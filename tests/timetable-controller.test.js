@@ -109,7 +109,7 @@ test('controller runs subjects → schedule → review → save, then restores s
   await app.click('next-day');
   assert.ok(app.content.innerHTML.includes('Check your timetable and save.'));
   await app.click('save');
-  assert.ok(app.content.innerHTML.includes('Saved on this device.'));
+  assert.ok(app.content.innerHTML.includes('Saved timetable to your selected folder.'));
   assert.ok(getFile().includes('Business Skills'));
   assert.equal(storage.readDraft(), null);
 
@@ -164,7 +164,7 @@ test('folder handoff starts setup with fresh adapters and saves drafts only to t
   const backend = memoryBackend();
   backend.isConfigured = async () => false;
   backend.select = async () => ({});
-  const semesters = createSemesterStorage({ platform: 'android', backend });
+  const semesters = createSemesterStorage({ backend });
   await semesters.prepare({ allowUnconfigured: true });
   let connected;
   const preview = screen(semesters.stores(semesters.read().activeId).timetable, {

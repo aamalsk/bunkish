@@ -1,12 +1,10 @@
-import { Capacitor } from '@capacitor/core';
 import { newId } from '../timetable/model.js';
 import { createPortableFiles, parsePortableFiles } from './portable-storage.js';
 import { validateName, validateDatabase } from './validation.js';
 import { createAndroidStorage } from './android-storage.js';
-import { createWebStorage } from './web-storage.js';
 
 const semester = name => ({ id: newId(), name: validateName(name), timetable: null, attendance: null, draft: null, subjectSettings: {} });
-export function createSemesterStorage({ platform = Capacitor.getPlatform(), backend = platform === 'android' ? createAndroidStorage() : createWebStorage() } = {}) {
+export function createSemesterStorage({ backend = createAndroidStorage() } = {}) {
   let data = null;
   let files = null;
   let epoch = 0;
@@ -98,7 +96,6 @@ export function createSemesterStorage({ platform = Capacitor.getPlatform(), back
   }
   return {
     read,
-    native: platform === 'android',
     get connectionVersion() { return epoch; },
     get connectionIdentity() { return backend.identity ?? null; },
     get connectionUncertain() { return uncertain || Boolean(backend.uncertain); },
@@ -108,7 +105,7 @@ export function createSemesterStorage({ platform = Capacitor.getPlatform(), back
       requireConfirmed();
       // Only a missing folder reference permits preview. Revoked access and damaged
       // datasets must still go through recovery, never an empty replacement.
-      if (allowUnconfigured && platform === 'android' && await backend.isConfigured?.() === false) {
+      if (allowUnconfigured && await backend.isConfigured?.() === false) {
         const first = semester('Semester 1');
         epoch++;
         preview = true;
@@ -120,7 +117,6 @@ export function createSemesterStorage({ platform = Capacitor.getPlatform(), back
     }),
     async connect({ existingOnly = false } = {}) {
       return enqueue(async () => {
-        if (!backend.select) throw new Error('Folder selection is available in the Android app.');
         const previous = { data, files, epoch, preview, warning };
         try {
           // The queue has settled all earlier writes, including failed writes.
@@ -167,7 +163,6 @@ export function createSemesterStorage({ platform = Capacitor.getPlatform(), back
       };
       return {
         timetable: {
-          native: platform === 'android',
           async read() { return { connected: !preview, data: current().timetable }; },
           async save(value) { const copy = structuredClone(value); return mutate(candidate => { const item = find(candidate, id); item.timetable = copy; item.draft = null; }, version); },
           clear: () => set('timetable', null),
@@ -208,7 +203,6 @@ export function createSemesterStorage({ platform = Capacitor.getPlatform(), back
       return enqueue(async () => {
         if (version !== epoch) throw new Error('The dataset changed. Select the operation again.');
         requireStorage();
-        if (!backend.backup) throw new Error('ZIP backup creation is available in the Android app.');
         const snapshot = await backend.snapshot();
         await parsePortableFiles(snapshot);
         return backend.backup(snapshot);
@@ -220,7 +214,6 @@ export function createSemesterStorage({ platform = Capacitor.getPlatform(), back
       return enqueue(async () => {
         requireConfirmed();
         if (version !== epoch) throw new Error('The data folder changed. Select the backup again.');
-        if (!backend.backup) throw new Error('Recovery backup creation is available in the Android app.');
         copy.revision = newId();
         return backend.backup(await createPortableFiles(copy));
       });

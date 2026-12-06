@@ -138,7 +138,7 @@ export function setupTimetable(
     const editing = ['subjects', 'schedule', 'review'].includes(state.stage);
     openDialog('Timetable options', `<div class="timetable-menu">
       ${(state.saved || editing) ? '<button data-modal-action="subjects">Edit subjects</button><button data-modal-action="review">Review timetable</button>' : ''}
-      ${storage.native ? '<p class="muted">Storage location is managed in Settings.</p>' : '<p class="muted">Data is saved in this browser.</p>'}
+      <p class="muted">Storage location is managed in Settings.</p>
       ${editing && state.saved ? '<button data-modal-action="discard">Discard draft and return to saved timetable</button>' : ''}
       </div>`);
   }
@@ -163,7 +163,7 @@ export function setupTimetable(
       state.stage = 'saved';
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
-      state.message = storage.native ? 'Saved timetable to your selected folder.' : 'Saved on this device.';
+      state.message = 'Saved timetable to your selected folder.';
       await autosave.discard();
       onChange(state.saved);
     } finally {

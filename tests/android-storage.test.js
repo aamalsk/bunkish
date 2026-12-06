@@ -5,8 +5,9 @@ import { createSemesterStorage } from '../src/scripts/storage/semester-storage.j
 import { timetable } from './helpers/storage.js';
 
 test('Android selects and accepts one shared dataset without accessing browser persistence', async () => {
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Private browser storage must not be accessed'); } });
+  const keys = ['localStorage', 'sessionStorage', 'indexedDB'];
+  const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
+  for (const key of keys) Object.defineProperty(globalThis, key, { configurable: true, get() { throw new Error(`${key} must not be accessed`); } });
   try {
     const files = {};
     let granted = false;
@@ -24,7 +25,7 @@ test('Android selects and accepts one shared dataset without accessing browser p
       },
       async createBackup({ files: snapshot }) { assert.deepEqual(snapshot, files); return {}; },
     };
-    const store = createSemesterStorage({ platform: 'android', backend: createAndroidStorage(plugin) });
+    const store = createSemesterStorage({ backend: createAndroidStorage(plugin) });
     await store.prepare({ allowUnconfigured: true });
     assert.equal(store.configured, false);
     assert.deepEqual(files, {});
@@ -38,11 +39,13 @@ test('Android selects and accepts one shared dataset without accessing browser p
     granted = false;
     await assert.rejects(store.rename(store.read().activeId, 'Unsaved'), { code: 'ACCESS_REVOKED' });
     assert.deepEqual(files, before);
-    const reinstalled = createSemesterStorage({ platform: 'android', backend: createAndroidStorage(plugin) });
+    const reinstalled = createSemesterStorage({ backend: createAndroidStorage(plugin) });
     await reinstalled.connect();
     assert.deepEqual(reinstalled.read(), store.read());
   } finally {
-    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
-    else delete globalThis.localStorage;
+    keys.forEach((key, index) => {
+      if (descriptors[index]) Object.defineProperty(globalThis, key, descriptors[index]);
+      else delete globalThis[key];
+    });
   }
 });

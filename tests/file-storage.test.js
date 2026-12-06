@@ -41,7 +41,7 @@ function disk(initial = {}) {
 }
 async function fixture() {
   const io = disk();
-  const repository = createSemesterStorage({ platform: 'android', backend: createFileStorage(io) });
+  const repository = createSemesterStorage({ backend: createFileStorage(io) });
   await repository.prepare();
   await repository.stores(repository.read().activeId).timetable.save(timetable('Original'));
   return { io, repository, original: structuredClone(io.files) };
@@ -62,7 +62,7 @@ test('copying only shared files restores data on a new installation', async () =
   await repository.activate(second);
   await repository.saveSettings({ theme: 'dark' });
   const copied = disk(io.files);
-  const fresh = createSemesterStorage({ platform: 'android', backend: createFileStorage(copied) });
+  const fresh = createSemesterStorage({ backend: createFileStorage(copied) });
   await fresh.prepare();
   assert.deepEqual(fresh.read(), repository.read());
 });

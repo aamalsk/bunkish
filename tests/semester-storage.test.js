@@ -21,7 +21,7 @@ async function populated() {
 test('all semesters, settings, attendance and drafts survive a complete portable round trip', async () => {
   const store = await populated();
   const files = await store.exportPortableFiles();
-  const restored = createSemesterStorage({ platform: 'android', backend: memoryBackend(files) });
+  const restored = createSemesterStorage({ backend: memoryBackend(files) });
   await restored.prepare();
   assert.deepEqual(restored.read(), store.read());
 });
@@ -76,7 +76,7 @@ test('restoration invalidates old adapters even with identical semester IDs', as
 test('preview rejects all persistent mutations, backups and restores without writing files', async () => {
   const backend = memoryBackend();
   backend.isConfigured = async () => false;
-  const store = createSemesterStorage({ platform: 'android', backend });
+  const store = createSemesterStorage({ backend });
   await store.prepare({ allowUnconfigured: true });
   const before = store.read();
   const id = before.activeId;
@@ -101,7 +101,7 @@ test('selecting an existing folder replaces preview with all saved data and inva
   const backend = memoryBackend(files);
   backend.isConfigured = async () => false;
   backend.select = async () => ({});
-  const store = createSemesterStorage({ platform: 'android', backend });
+  const store = createSemesterStorage({ backend });
   await store.prepare({ allowUnconfigured: true });
   const stale = store.stores(store.read().activeId);
   await store.connect();
@@ -115,7 +115,7 @@ test('failed folder selection preserves preview without retaining the rejected t
   const backend = memoryBackend({ 'manifest.json': '{broken' });
   backend.isConfigured = async () => false;
   backend.select = async () => ({});
-  const store = createSemesterStorage({ platform: 'android', backend });
+  const store = createSemesterStorage({ backend });
   await store.prepare({ allowUnconfigured: true });
   const before = store.read();
   await assert.rejects(store.connect(), /invalid JSON/);

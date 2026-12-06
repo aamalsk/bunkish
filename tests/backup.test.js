@@ -5,7 +5,7 @@ import { memoryBackend, timetable } from './helpers/storage.js';
 
 test('backup reads validated committed files without any active writes', async () => {
   const backend = memoryBackend();
-  const store = createSemesterStorage({ backend, platform: 'android' });
+  const store = createSemesterStorage({ backend });
   await store.prepare();
   await store.stores(store.read().activeId).timetable.save(timetable());
   const before = await backend.snapshot();

@@ -62,7 +62,7 @@ function sampleTimetable() {
   };
 }
 
-async function createHarness({ timetable = null, nativeTimetable = false } = {}) {
+async function createHarness({ timetable = null } = {}) {
   const attendanceContent = element();
   attendanceContent.innerHTML = '<section>Preview</section>';
   const attendanceDialog = element();
@@ -188,7 +188,6 @@ async function createHarness({ timetable = null, nativeTimetable = false } = {})
   });
 
   backNavigation = setupBackNavigation({
-    platform: 'android',
     plugin,
     getCurrentView: () => currentView,
     showRootView: () => navigation.showView('attendance'),
@@ -217,14 +216,6 @@ async function createHarness({ timetable = null, nativeTimetable = false } = {})
     },
   };
 }
-
-test('browser platform leaves back navigation disabled and registers no native listener', () => {
-  const plugin = createFakePlugin();
-  const back = setupBackNavigation({ platform: 'web', plugin });
-  assert.equal(plugin.hasListener('backPressed'), false);
-  assert.deepEqual(plugin.enabledCalls, []);
-  back.destroy();
-});
 
 test('back dismisses setup prompt overlay first, then allows Android exit on root screen', async () => {
   const app = await createHarness();
@@ -340,12 +331,20 @@ test('back returns from Attendance Management to Attendance Preview after dismis
 test('Android back cannot exit while edits remain unsaved', () => {
   let dirty = true;
   let retries = 0;
-  const back = setupBackNavigation({ platform: 'android', plugin: createFakePlugin(),
+  const back = setupBackNavigation({ plugin: createFakePlugin(),
     isBusy: () => dirty, onBusyBack: () => { retries++; }, getCurrentView: () => 'attendance' });
   assert.equal(back.canHandleBack(), true);
   assert.equal(back.handleBack(), true);
   assert.equal(retries, 1);
   dirty = false;
   assert.equal(back.handleBack(), false);
+  back.destroy();
+});
+
+test('native back listener initialization failures reject readiness', async () => {
+  const plugin = createFakePlugin();
+  plugin.addListener = async () => { throw new Error('Native listener unavailable'); };
+  const back = setupBackNavigation({ plugin });
+  await assert.rejects(back.ready, /Native listener unavailable/);
   back.destroy();
 });

@@ -8,13 +8,17 @@ import { createSemesterStorage } from './storage/semester-storage.js';
 import { createRestoreManager } from './storage/restore.js';
 import { openStorage } from './storage/recovery.js';
 import { setupBackNavigation } from './back-navigation.js';
+import { requireNativePlugin } from './native-plugins.js';
 
-export async function startApp({ root = globalThis.document, host = globalThis.window, storage = null } = {}) {
+export async function startApp({ root = globalThis.document, host = globalThis.window, storage = null, backPlugin } = {}) {
   const document = root;
   const window = host;
   const status = document.querySelector('.loading-status');
 
   try {
+    if (!storage) {
+      for (const name of ['DatasetStorage', 'RestoreStorage', 'BackNavigation']) requireNativePlugin(name);
+    }
     loadPartials(templates, document);
     const semesters = storage || createSemesterStorage();
     if (window.location.hash === '#storage') {
@@ -189,15 +193,9 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     settings = setupSettings(document, semesters, {
       restoration,
       onChange: (id, options) => mount(id, options),
-      onOpenFolder: () => {
-        if (!semesters.native) throw new Error('Folder selection is available in the Android app.');
-        return selectStorage({ existingOnly: true });
-      },
+      onOpenFolder: () => selectStorage({ existingOnly: true }),
       isBusy: () => storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
-      onReconnect: async () => {
-        if (!semesters.native) throw new Error('Folder selection is available in the Android app.');
-        return selectStorage();
-      },
+      onReconnect: () => selectStorage(),
       getRecoveryChanges: unsavedChanges,
       onSaveRecovery: async id => {
         const entry = [...recoveryChanges.entries()].find(([, value]) => value.id === id);
@@ -218,6 +216,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       backNavigation?.sync();
     });
     backNavigation = setupBackNavigation({
+      plugin: backPlugin,
       getCurrentView: () => currentView,
       isBusy: () => storageRequest || semesters.isBusy() || timetable.isBusy() || attendance.isBusy(),
       onBusyBack: () => {
@@ -234,20 +233,16 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         settings: () => settings,
       },
     });
-    await ready;
+    await Promise.all([ready, backNavigation.ready]);
     const onVisibility = () => {
       if (document.hidden && !storageRequest && !connectionBlocked()) void timetable.flushDraft().catch(() => {});
     };
-    const onUnload = event => {
-      if (recoveryChanges.size || timetable.isBusy() || attendance.isBusy()) { event.preventDefault(); event.returnValue = ''; }
-    };
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('beforeunload', onUnload);
     backNavigation.sync();
     status.remove();
     return { semesters, selectStorage, navigation, get settings() { return settings; }, get timetable() { return timetable; }, get attendance() { return attendance; },
       recoveryChanges: unsavedChanges,
-      destroy() { attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('beforeunload', onUnload); } };
+      destroy() { attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); } };
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;
     status.setAttribute('role', 'alert');

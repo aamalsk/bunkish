@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { Capacitor } from '@capacitor/core';
 import { fixture } from './helpers/android-device.js';
 import { appDom } from './helpers/app-dom.js';
 import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
@@ -8,6 +9,19 @@ import { newAttendance, addDaysIso, localDateIso } from '../src/scripts/attendan
 
 register(new URL('./helpers/raw-loader.js', import.meta.url));
 const { startApp } = await import('../src/scripts/app.js');
+const backPlugin = () => ({ async addListener() { return { remove() {} }; }, async setEnabled() {} });
+
+test('startup reports a missing native plugin before onboarding or dataset access', async t => {
+  t.mock.method(Capacitor, 'getPlatform', () => 'android');
+  const checked = [];
+  t.mock.method(Capacitor, 'isPluginAvailable', name => { checked.push(name); return name !== 'RestoreStorage'; });
+  t.mock.method(console, 'error', () => {});
+  const dom = await appDom();
+  assert.equal(await startApp(dom), undefined);
+  assert.match(dom.root.querySelector('.loading-status').textContent, /RestoreStorage is unavailable/);
+  assert.deepEqual(checked, ['DatasetStorage', 'RestoreStorage']);
+});
+
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function until(condition) {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -22,7 +36,7 @@ async function boot(t, setup = async () => {}) {
   const fixtureData = await fixture();
   await setup(fixtureData);
   const dom = await appDom();
-  const app = await startApp({ ...dom, storage: fixtureData.store });
+  const app = await startApp({ ...dom, storage: fixtureData.store, backPlugin: backPlugin() });
   assert.ok(app, 'App startup completes');
   t.after(() => app.destroy());
   await app.attendance.flushHistory();
@@ -283,7 +297,7 @@ test('actual startup can select a healthy folder while the remembered authoritat
   const dom = await appDom();
   const original = structuredClone(disk.folders.A);
   disk.hooks.read = name => { if (name === 'A') throw new Error('Permission revoked at startup'); };
-  const starting = startApp({ ...dom, storage: store });
+  const starting = startApp({ ...dom, storage: store, backPlugin: backPlugin() });
   await until(() => dom.root.querySelector('.storage-setup'));
   await dom.root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
   const app = await starting;

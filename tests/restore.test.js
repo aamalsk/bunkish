@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRestoreManager, createRestoreSource } from '../src/scripts/storage/restore.js';
+import { createRestoreManager } from '../src/scripts/storage/restore.js';
 import { memoryRepository, memoryBackend, timetable, backupSource } from './helpers/storage.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 
@@ -43,14 +43,10 @@ test('confirmation binds exact validated data and rejects intervening edits', as
   assert.equal(target.read().semesters[0].timetable.subjects[0].name, 'Backup');
 });
 
-test('browser users receive an accurate native-picker limitation', async () => {
-  await assert.rejects(createRestoreSource({ platform: 'web' }).select(), /Android/);
-});
-
 test('replacement requires explicit confirmation and a verified backup of the exact original files', async () => {
   const { files, source } = await fixture();
   const backend = memoryBackend();
-  const target = createSemesterStorage({ platform: 'android', backend });
+  const target = createSemesterStorage({ backend });
   await target.prepare();
   const original = await backend.snapshot();
   const pending = await target.prepareRestoreFiles(files);
@@ -74,7 +70,7 @@ test('missing, cancelled, unverified and failed pre-restore backups prevent all 
   for (const backup of [undefined, async () => ({ cancelled: true }), async () => ({}),
     async () => ({ verified: false }), async () => { throw new Error('Backup storage full'); }]) {
     const backend = memoryBackend();
-    const target = createSemesterStorage({ platform: 'android', backend });
+    const target = createSemesterStorage({ backend });
     await target.prepare();
     const before = await backend.snapshot();
     const data = target.read();
@@ -89,7 +85,7 @@ test('missing, cancelled, unverified and failed pre-restore backups prevent all 
 test('external edits during the backup picker stop replacement even after a verified backup', async () => {
   const { files } = await fixture();
   const backend = memoryBackend();
-  const target = createSemesterStorage({ platform: 'android', backend });
+  const target = createSemesterStorage({ backend });
   await target.prepare();
   const before = await backend.snapshot();
   const modified = { ...before, 'app-settings.json': before['app-settings.json'] + ' ' };

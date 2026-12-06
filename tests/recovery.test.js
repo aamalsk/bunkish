@@ -32,7 +32,7 @@ test('explicit Android storage setup initializes only the chosen tree', async ()
   backend.load = async () => { if (!selected) throw new Error('Select folder'); return load(); };
   backend.select = async () => { selected = true; };
   backend.accept = async () => { accepted++; };
-  const storage = createSemesterStorage({ platform: 'android', backend });
+  const storage = createSemesterStorage({ backend });
   const app = await screen(storage);
   assert.equal(app.opened, false);
   assert.equal(app.view.hidden, true);
@@ -49,7 +49,7 @@ test('fresh Android launch opens preview without reading or writing a dataset', 
   backend.isConfigured = async () => false;
   backend.load = async () => { throw new Error('Preview must not read a folder'); };
   backend.commit = async () => { throw new Error('Preview must not write a folder'); };
-  const storage = createSemesterStorage({ platform: 'android', backend });
+  const storage = createSemesterStorage({ backend });
   const app = await screen(storage, { allowUnconfigured: true });
   await app.ready;
   assert.equal(app.opened, true);
@@ -62,7 +62,7 @@ test('deferred folder setup explains privacy and location, and can return to pre
   const backend = memoryBackend();
   backend.isConfigured = async () => false;
   backend.select = async () => ({ cancelled: true });
-  const storage = createSemesterStorage({ platform: 'android', backend });
+  const storage = createSemesterStorage({ backend });
   await storage.prepare({ allowUnconfigured: true });
   const before = storage.read();
   const app = await screen(storage, { prompt: true, cancellable: true });
@@ -85,7 +85,7 @@ test('configured but inaccessible Android storage still requires recovery at lau
   const backend = memoryBackend();
   backend.isConfigured = async () => true;
   backend.load = async () => { throw new Error('Access revoked'); };
-  const storage = createSemesterStorage({ platform: 'android', backend });
+  const storage = createSemesterStorage({ backend });
   const app = await screen(storage, { allowUnconfigured: true });
   assert.equal(app.opened, false);
   assert.match(app.status.textContent, /Access revoked/);
