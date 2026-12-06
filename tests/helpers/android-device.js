@@ -4,6 +4,31 @@ import { createSemesterStorage } from '../../src/scripts/storage/semester-storag
 import { createPortableFiles } from '../../src/scripts/storage/portable-storage.js';
 import { memoryRepository, timetable } from './storage.js';
 import { newAttendance } from '../../src/scripts/attendance/model.js';
+import { createFileStorage } from '../../src/scripts/storage/file-storage.js';
+
+// Interrupt a real production transaction after preparation and a domain write.
+export async function interruptedFiles(initial) {
+  const files = structuredClone(initial);
+  const backend = createFileStorage({
+    async read() { return structuredClone(files); },
+    async apply({ checks = {}, writes = {}, removes = [] }) {
+      for (const [path, value] of Object.entries(checks)) assert.equal(files[path] ?? null, value);
+      if (Object.keys(writes).some(path => !path.startsWith('transactions/'))) {
+        const path = Object.keys(writes).find(path => path !== 'manifest.json');
+        files[path] = writes[path];
+        throw new Error('Interrupted domain write');
+      }
+      Object.assign(files, writes);
+      for (const path of removes) delete files[path];
+    },
+  });
+  const store = createSemesterStorage({ backend });
+  if (Object.keys(initial).length) {
+    await store.prepare();
+    await assert.rejects(store.rename(store.read().activeId, 'Interrupted rename'), { code: 'RECOVERY_REQUIRED' });
+  } else await assert.rejects(store.prepare(), { code: 'RECOVERY_REQUIRED' });
+  return files;
+}
 
 // SAF/bridge boundary double: only the durable folder reference survives restart.
 // File transactions, checksums, queuing and epoch guards use production code.

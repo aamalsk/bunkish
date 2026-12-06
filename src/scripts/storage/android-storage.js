@@ -11,8 +11,11 @@ export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorag
   let candidate;
   let uncertain = false;
   const unconfirmed = () => Object.assign(new Error('Confirm a data folder before using dataset data. The native connection could not be confirmed.'), { code: 'CONNECTION_UNCERTAIN' });
-  async function current() {
-    if (candidate) return candidate;
+  async function current({ selected = false } = {}) {
+    if (selected) {
+      if (!candidate) throw new Error('No selected folder is awaiting recovery.');
+      return candidate;
+    }
     if (uncertain) throw unconfirmed();
     if (!active) {
       const status = await plugin.status();
@@ -23,10 +26,11 @@ export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorag
   }
   return {
     get identity() { return active?.folder ?? active?.token ?? null; },
+    get selectedIdentity() { return candidate?.folder ?? candidate?.token ?? null; },
     get uncertain() { return uncertain; },
-    async load() { return (await current()).storage.load(); },
-    async commit(...args) { return (await current()).storage.commit(...args); },
-    async recover() { return (await current()).storage.recover(); },
+    async load(options) { return (await current(options)).storage.load(); },
+    async commit(files, options) { return (await current(options)).storage.commit(files, options); },
+    async recover(options) { return (await current(options)).storage.recover(options); },
     async snapshot() { return (await current()).storage.snapshot(); },
     async isConfigured() { return (await plugin.status()).configured; },
     async select() {

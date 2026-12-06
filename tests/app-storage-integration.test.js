@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { Capacitor } from '@capacitor/core';
-import { fixture } from './helpers/android-device.js';
+import { fixture, interruptedFiles } from './helpers/android-device.js';
 import { appDom } from './helpers/app-dom.js';
 import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 import { newAttendance, addDaysIso, localDateIso, captureAttendanceHistory,
@@ -44,6 +44,174 @@ async function boot(t, setup = async () => {}) {
   await app.timetable.flushDraft();
   return { ...fixtureData, ...dom, app };
 }
+
+test('Settings Open folder offers recovery for a newly selected interrupted dataset', async t => {
+  const { app, disk, root, click } = await boot(t);
+  disk.folders.B = await interruptedFiles(disk.folders.B);
+  const before = structuredClone(disk.folders);
+  await click(settings);
+  const opening = click('[data-settings-action="open-folder"]');
+  await until(() => root.querySelector('[data-selection-recovery]'));
+  const dialog = root.querySelector('[data-selection-recovery]');
+  assert.equal(dialog.attributes.role, 'dialog');
+  assert.deepEqual(dialog.querySelectorAll('button').map(button => button.textContent), ['Recover data', 'Cancel']);
+  assert.equal(disk.reference, 'A');
+  await dialog.querySelectorAll('button').find(button => button.textContent === 'Cancel').emit('click');
+  await opening;
+  assert.equal(app.semesters.read().settings.theme, 'dark');
+  assert.equal(app.semesters.selectionRecovery, null);
+  assert.deepEqual(disk.folders, before);
+});
+
+test('actual Open folder, Reconnect and fresh-install Add Timetable recover the selected folder', async t => {
+  for (const entry of ['open-folder', 'storage', 'fresh-open-folder', 'fresh-timetable']) {
+    const fresh = entry.startsWith('fresh-');
+    const { app, disk, root, click } = await boot(t, async ({ disk }) => {
+      if (fresh) disk.reference = null;
+    });
+    disk.folders.B = await interruptedFiles(disk.folders.B);
+    const originalA = structuredClone(disk.folders.A);
+    const previousData = app.semesters.read();
+    const previousController = app.timetable;
+    if (entry !== 'fresh-timetable') await click(settings);
+    const opening = click(entry === 'fresh-timetable' ? '[data-action="open-timetable"]'
+      : `[data-settings-action="${entry === 'storage' ? 'storage' : 'open-folder'}"]`);
+    if (entry === 'storage' || entry === 'fresh-timetable') {
+      await until(() => root.querySelector('.storage-setup'));
+      await root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+    }
+    await until(() => root.querySelector('[data-selection-recovery]'));
+    const dialog = root.querySelector('[data-selection-recovery]');
+    assert.equal(dialog.open, true);
+    assert.match(dialog.textContent, /B contains an interrupted operation/);
+    assert.deepEqual(app.semesters.read(), previousData);
+    assert.equal(disk.reference, fresh ? null : 'A');
+    await dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data').emit('click');
+    await opening;
+    await until(() => app.timetable !== previousController);
+    await app.timetable.ready;
+    assert.equal(disk.reference, 'B');
+    assert.equal(app.semesters.selectionRecovery, null);
+    assert.equal(app.semesters.read().semesters[0].name, 'Other semester');
+    assert.equal(app.semesters.read().semesters[0].timetable.subjects[0].name, 'Other');
+    assert.deepEqual(disk.folders.A, originalA);
+    assert.ok(!Object.keys(disk.folders.B).some(path => path.startsWith('transactions/')));
+    assert.equal(root.querySelector('[data-selection-recovery]'), null);
+    app.destroy();
+  }
+});
+
+test('actual recovery dialog keeps failed recovery and external conflicts cancellable without affecting A', async t => {
+  for (const failure of ['damaged', 'permission', 'external-race']) {
+    const { app, disk, root, click } = await boot(t);
+    disk.folders.B = await interruptedFiles(disk.folders.B);
+    await click(settings);
+    const opening = click('[data-settings-action="open-folder"]');
+    await until(() => root.querySelector('[data-selection-recovery]'));
+    const dialog = root.querySelector('[data-selection-recovery]');
+    if (failure === 'damaged') {
+      const path = Object.keys(disk.folders.B).find(path => path.includes('/before/'));
+      disk.folders.B[path] = '{bad';
+    } else if (failure === 'permission') {
+      disk.hooks.apply = () => { throw new Error('Permission revoked'); };
+    } else {
+      disk.hooks.apply = () => { disk.folders.B['semesters/index.json'] = '{"external":"preserve"}'; };
+    }
+    const before = structuredClone(disk.folders);
+    await dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data').emit('click');
+    assert.equal(dialog.open, true);
+    assert.match(dialog.textContent, /Existing files were preserved/);
+    assert.equal(disk.reference, 'A');
+    assert.equal(app.semesters.connectionUnavailable, false);
+    assert.equal(app.semesters.read().settings.theme, 'dark');
+    if (failure === 'external-race') before.B['semesters/index.json'] = '{"external":"preserve"}';
+    assert.deepEqual(disk.folders, before);
+    await dialog.querySelectorAll('button').find(button => button.textContent === 'Cancel').emit('click');
+    await opening;
+    assert.equal(app.semesters.selectionRecovery, null);
+    assert.deepEqual(disk.folders, before);
+    delete disk.hooks.apply;
+    await click('[data-view="attendance"]');
+    await click(settings);
+    assert.match(root.querySelector('[data-settings-content]').innerHTML, /data-settings-action="open-folder"/);
+    app.destroy();
+  }
+});
+
+test('failed selected recovery can be retried from the same UI dialog without selecting again', async t => {
+  const { app, disk, root, click } = await boot(t);
+  disk.folders.B = await interruptedFiles(disk.folders.B);
+  await click(settings);
+  const opening = click('[data-settings-action="open-folder"]');
+  await until(() => root.querySelector('[data-selection-recovery]'));
+  const dialog = root.querySelector('[data-selection-recovery]');
+  const recover = dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data');
+  disk.hooks.apply = () => { throw new Error('Temporarily unavailable'); };
+  await recover.emit('click');
+  assert.equal(dialog.open, true);
+  delete disk.hooks.apply;
+  disk.hooks.select = () => { throw new Error('Must reuse the retained selection'); };
+  await recover.emit('click');
+  await opening;
+  assert.equal(disk.reference, 'B');
+  assert.equal(app.semesters.selectionRecovery, null);
+});
+
+test('startup folder selection can cancel recovery and then recover without any previously loaded dataset', async t => {
+  const { disk } = await fixture();
+  disk.reference = null;
+  disk.folders.B = await interruptedFiles(disk.folders.B);
+  const before = structuredClone(disk.folders);
+  const dom = await appDom();
+  dom.host.location.hash = '#storage';
+  const store = disk.session().store;
+  const starting = startApp({ ...dom, storage: store, backPlugin: backPlugin() });
+  await until(() => dom.root.querySelector('.storage-setup'));
+  const panel = dom.root.querySelector('.storage-setup');
+  const select = panel.querySelectorAll('button').find(button => button.textContent === 'Select storage folder');
+  await select.emit('click');
+  let dialog = dom.root.querySelector('[data-selection-recovery]');
+  assert.equal(dialog.open, true);
+  await dialog.querySelectorAll('button').find(button => button.textContent === 'Cancel').emit('click');
+  assert.equal(store.selectionRecovery, null);
+  assert.equal(disk.reference, null);
+  assert.deepEqual(disk.folders, before);
+  assert.throws(() => store.read(), /Connect a valid storage folder/);
+  assert.equal(dom.root.querySelector('[data-selection-recovery]'), null);
+  await select.emit('click');
+  dialog = dom.root.querySelector('[data-selection-recovery]');
+  await dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data').emit('click');
+  const app = await starting;
+  assert.ok(app);
+  t.after(() => app.destroy());
+  assert.equal(disk.reference, 'B');
+  assert.equal(app.semesters.read().semesters[0].name, 'Other semester');
+  assert.deepEqual(disk.folders.A, before.A);
+});
+
+test('dialog cancellation cannot interrupt an active selected-folder recovery', async t => {
+  const { app, disk, root, click } = await boot(t);
+  disk.folders.B = await interruptedFiles(disk.folders.B);
+  await click(settings);
+  const opening = click('[data-settings-action="open-folder"]');
+  await until(() => root.querySelector('[data-selection-recovery]'));
+  const dialog = root.querySelector('[data-selection-recovery]');
+  let release;
+  let applying = false;
+  const hold = new Promise(resolve => { release = resolve; });
+  disk.hooks.apply = async () => { applying = true; await hold; };
+  const recovering = dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data').emit('click');
+  await until(() => applying);
+  await dialog.emit('cancel');
+  await dialog.querySelectorAll('button').find(button => button.textContent === 'Cancel').emit('click');
+  assert.equal(dialog.open, true);
+  assert.equal(disk.reference, 'A');
+  release();
+  await recovering;
+  await opening;
+  assert.equal(disk.reference, 'B');
+  assert.equal(app.semesters.selectionRecovery, null);
+});
 
 test('actual app startup and Settings opening replace every controller and preserve the old folder', async t => {
   const { app, disk, click, root } = await boot(t);

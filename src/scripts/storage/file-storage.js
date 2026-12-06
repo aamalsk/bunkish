@@ -16,12 +16,12 @@ export function createFileStorage(io) {
     if (blocked) throw Object.assign(new Error('An interrupted storage operation needs recovery. Existing files were preserved.'), { code: 'RECOVERY_REQUIRED' });
     return activeFiles(files);
   }
-  async function cleanup(prefix, outcome) {
+  async function cleanup(prefix, outcome, checkFiles = false) {
     const remaining = Object.keys(files).filter(path => path.startsWith(prefix) && path !== prefix + 'outcome.json');
-    await io.apply({ removes: remaining });
+    await io.apply({ checks: checkFiles ? { ...files } : {}, removes: remaining });
     for (const path of remaining) delete files[path];
     // A terminal outcome survives partial cleanup; it is always removed last.
-    await io.apply({ checks: { [prefix + 'outcome.json']: outcome }, removes: [prefix + 'outcome.json'] });
+    await io.apply({ checks: { ...(checkFiles ? files : {}), [prefix + 'outcome.json']: outcome }, removes: [prefix + 'outcome.json'] });
     delete files[prefix + 'outcome.json'];
   }
   async function commit(next, { originalValid = true } = {}) {
@@ -69,10 +69,17 @@ export function createFileStorage(io) {
     try { await cleanup(prefix, outcome); blocked = false; return {}; }
     catch { return { warning: 'Data was saved, but transaction cleanup needs recovery before another save.' }; }
   }
-  async function recover() {
+  async function recover({ validate = async () => {} } = {}) {
     files = await io.read();
+    blocked = Object.keys(files).some(path => path.startsWith(PREFIX));
     const paths = Object.keys(files).filter(path => path.startsWith(PREFIX));
-    if (!paths.length) { blocked = false; return activeFiles(files); }
+    if (!paths.length) { await validate(activeFiles(files)); return activeFiles(files); }
+    // Recheck every observed document at the native mutation boundary, including
+    // journal originals. Hash verification alone leaves a read/write race.
+    const apply = ({ writes = {}, removes = [] }) => io.apply({
+      checks: { ...Object.fromEntries([...Object.keys(writes), ...removes].map(path => [path, null])), ...files },
+      writes, removes,
+    });
     const prefixes = new Set(paths.map(path => path.split('/').slice(0, 2).join('/') + '/'));
     if (prefixes.size !== 1) throw new Error('Multiple or invalid recovery journals. Files were preserved.');
     const prefix = [...prefixes][0];
@@ -86,7 +93,8 @@ export function createFileStorage(io) {
       if (!['committed', 'rolledBack'].includes(outcome.state) || outcome.manifest !== await hash(files['manifest.json'] ?? null)) throw new Error('Damaged recovery outcome. Files were preserved.');
       const current = activeFiles(files);
       if (Object.keys(current).length && outcome.originalValid !== false) await parsePortableFiles(current);
-      await cleanup(prefix, outcomeText);
+      await validate(current);
+      await cleanup(prefix, outcomeText, true);
     } else {
       const prepared = files[prefix + 'prepared.json'];
       let originalValid = true;
@@ -125,13 +133,14 @@ export function createFileStorage(io) {
         }
         // Never replay an invalid dataset. An empty candidate is interrupted first setup.
         if (Object.keys(candidate).length && originalValid) await parsePortableFiles(candidate);
+        await validate(candidate);
         if (!seal && !originalValid) {
           // With a torn preparation marker, an already-corrupt original may only
           // be retained byte-for-byte; never reconstruct it from unsealed metadata.
           for (const [path, entry] of Object.entries(plan.entries)) {
             if (await hash(files[path] ?? null) !== entry.before) throw new Error('Damaged recovery journal. Files were preserved.');
           }
-        } else await io.apply({ writes, removes });
+        } else await apply({ writes, removes });
         Object.assign(files, writes);
         for (const path of removes) delete files[path];
       } else {
@@ -140,11 +149,12 @@ export function createFileStorage(io) {
         if (Object.keys(current).length) {
           try { await parsePortableFiles(current); } catch { originalValid = false; }
         }
+        await validate(current);
       }
       const terminal = json({ state: 'rolledBack', originalValid, manifest: await hash(files['manifest.json'] ?? null) });
-      await io.apply({ writes: { [prefix + 'outcome.json']: terminal } });
+      await apply({ writes: { [prefix + 'outcome.json']: terminal } });
       files[prefix + 'outcome.json'] = terminal;
-      await cleanup(prefix, terminal);
+      await cleanup(prefix, terminal, true);
     }
     blocked = false;
     return activeFiles(files);

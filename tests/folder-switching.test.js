@@ -2,10 +2,181 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRestoreManager } from '../src/scripts/storage/restore.js';
 import { timetable } from './helpers/storage.js';
-import { fixture } from './helpers/android-device.js';
+import { fixture, interruptedFiles } from './helpers/android-device.js';
 import { newAttendance } from '../src/scripts/attendance/model.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('interrupted selection retains a dedicated candidate without replacing the active dataset', async () => {
+  const { disk, store } = await fixture();
+  disk.folders.B = await interruptedFiles(disk.folders.B);
+  const before = structuredClone(disk.folders);
+  const active = store.read();
+  await assert.rejects(store.connect({ existingOnly: true }), { code: 'RECOVERY_REQUIRED' });
+  assert.equal(store.selectionRecovery?.folder, 'B');
+  assert.equal(disk.reference, 'A');
+  assert.deepEqual(store.read(), active);
+  assert.deepEqual(disk.folders, before);
+});
+
+test('selected recovery validates and activates only B, including across restart', async () => {
+  const { disk, store } = await fixture();
+  const originalB = structuredClone(disk.folders.B);
+  const active = store.read();
+  const adapter = store.stores(active.activeId);
+  const version = store.connectionVersion;
+  disk.folders.B = await interruptedFiles(originalB);
+  // The old tree may itself need recovery; selection must never repair it.
+  disk.folders.A = await interruptedFiles(disk.folders.A);
+  const originalA = structuredClone(disk.folders.A);
+  await assert.rejects(store.connect({ existingOnly: true }), { code: 'RECOVERY_REQUIRED' });
+  assert.equal(store.connectionVersion, version);
+  assert.deepEqual(store.read(), active);
+  await store.recoverSelection();
+  assert.equal(store.selectionRecovery, null);
+  assert.equal(disk.reference, 'B');
+  assert.deepEqual(disk.folders.B, originalB);
+  assert.deepEqual(disk.folders.A, originalA);
+  assert.ok(disk.writes.every(name => name === 'B'));
+  await assert.rejects(adapter.timetable.read(), /dataset was restored or changed/);
+  const restarted = disk.session().store;
+  await restarted.prepare();
+  assert.deepEqual(restarted.read(), store.read());
+});
+
+test('pending recovery keeps active writes and backups on A; cancellation releases only B', async () => {
+  const { disk, store } = await fixture();
+  disk.folders.B = await interruptedFiles(disk.folders.B);
+  const interrupted = structuredClone(disk.folders.B);
+  await assert.rejects(store.connect({ existingOnly: true }));
+  await store.saveSettings({ still: 'A' });
+  await store.createBackup();
+  assert.ok(disk.writes.every(name => name === 'A'));
+  assert.equal(disk.backups.at(-1).name, 'A');
+  await store.cancelSelectionRecovery();
+  assert.equal(store.selectionRecovery, null);
+  assert.equal(disk.reference, 'A');
+  assert.deepEqual(disk.folders.B, interrupted);
+  await assert.rejects(store.recoverSelection(), /No selected folder/);
+  assert.deepEqual(store.read().settings, { still: 'A' });
+});
+
+test('failed selected recovery retains the candidate and every original byte without blocking A', async () => {
+  for (const problem of ['original', 'permission', 'external']) {
+    const { disk, store } = await fixture();
+    const active = store.read();
+    disk.folders.B = await interruptedFiles(disk.folders.B);
+    await assert.rejects(store.connect({ existingOnly: true }));
+    if (problem === 'original') {
+      const path = Object.keys(disk.folders.B).find(path => path.includes('/before/'));
+      disk.folders.B[path] = '{bad';
+    } else if (problem === 'external') disk.folders.B['semesters/index.json'] = '{"external":"keep"}';
+    else disk.hooks.apply = () => { throw new Error('Permission revoked'); };
+    const before = structuredClone(disk.folders);
+    await assert.rejects(store.recoverSelection());
+    assert.equal(store.selectionRecovery.folder, 'B');
+    assert.equal(store.connectionUnavailable, false);
+    assert.equal(disk.reference, 'A');
+    assert.deepEqual(store.read(), active);
+    assert.deepEqual(disk.folders, before);
+    await store.cancelSelectionRecovery();
+    delete disk.hooks.apply;
+    await store.rename(active.activeId, 'A is usable');
+    assert.deepEqual(disk.folders.B, before.B);
+  }
+});
+
+test('external edits between recovery read and native mutation are preserved with the journal', async () => {
+  for (const suffix of ['semesters/index.json', '/before/semesters/index.json', '/plan.json']) {
+    const { disk, store } = await fixture();
+    disk.folders.B = await interruptedFiles(disk.folders.B);
+    await assert.rejects(store.connect({ existingOnly: true }));
+    let expected;
+    disk.hooks.apply = name => {
+      assert.equal(name, 'B');
+      const path = suffix.startsWith('/') ? Object.keys(disk.folders.B).find(path => path.endsWith(suffix)) : suffix;
+      disk.folders.B[path] = 'External modification after recovery read';
+      expected = structuredClone(disk.folders);
+    };
+    await assert.rejects(store.recoverSelection());
+    assert.deepEqual(disk.folders, expected);
+    assert.equal(disk.reference, 'A');
+    assert.equal(store.selectionRecovery.folder, 'B');
+    assert.deepEqual(disk.writes, []);
+  }
+});
+
+test('invalid recovered data is rejected before activation or removal of recovery files', async () => {
+  const { disk, store } = await fixture();
+  disk.folders.B['app-settings.json'] = '{bad';
+  // An unprepared transaction cannot have changed active files.
+  disk.folders.B['transactions/00000000-0000-4000-8000-000000000000/plan.json'] = '{}';
+  const before = structuredClone(disk.folders);
+  await assert.rejects(store.connect({ existingOnly: true }));
+  await assert.rejects(store.recoverSelection(), /checksum mismatch/);
+  assert.equal(disk.reference, 'A');
+  assert.deepEqual(disk.folders, before);
+  assert.equal(store.read().settings.theme, 'dark');
+});
+
+test('each selected recovery mutation can fail and retry without affecting the old connection', async () => {
+  for (let boundary = 1; boundary <= 4; boundary++) {
+    const { disk, store } = await fixture();
+    const originalB = structuredClone(disk.folders.B);
+    const originalA = structuredClone(disk.folders.A);
+    disk.folders.B = await interruptedFiles(originalB);
+    await assert.rejects(store.connect({ existingOnly: true }));
+    let calls = 0;
+    disk.hooks.apply = () => { if (++calls === boundary) throw new Error('Recovery interrupted'); };
+    await assert.rejects(store.recoverSelection(), /Recovery interrupted/);
+    assert.equal(disk.reference, 'A');
+    assert.deepEqual(disk.folders.A, originalA);
+    assert.equal(store.read().settings.theme, 'dark');
+    assert.ok(Object.keys(disk.folders.B).some(path => path.startsWith('transactions/')));
+    delete disk.hooks.apply;
+    await store.recoverSelection();
+    assert.deepEqual(disk.folders.B, originalB);
+    assert.equal(disk.reference, 'B');
+  }
+});
+
+test('recovery rechecks external edits before terminal writes and both cleanup steps', async () => {
+  for (const boundary of [2, 3, 4]) {
+    const { disk, store } = await fixture();
+    disk.folders.B = await interruptedFiles(disk.folders.B);
+    await assert.rejects(store.connect({ existingOnly: true }));
+    let calls = 0;
+    let expected;
+    disk.hooks.apply = () => {
+      if (++calls === boundary) {
+        disk.folders.B['semesters/index.json'] = '{"external":"keep"}';
+        expected = structuredClone(disk.folders);
+      }
+    };
+    await assert.rejects(store.recoverSelection());
+    assert.deepEqual(disk.folders, expected);
+    assert.equal(disk.reference, 'A');
+    assert.equal(store.selectionRecovery.folder, 'B');
+    assert.ok(Object.keys(disk.folders.B).some(path => path.startsWith('transactions/')));
+  }
+});
+
+test('interrupted first setup requires explicit initialization and cannot pass existing-folder validation', async () => {
+  const { disk, store } = await fixture();
+  disk.folders.B = await interruptedFiles({});
+  const before = structuredClone(disk.folders);
+  await assert.rejects(store.connect({ existingOnly: true }), { code: 'RECOVERY_REQUIRED' });
+  await assert.rejects(store.recoverSelection(), /existing Bunkish data folder/);
+  assert.deepEqual(disk.folders, before);
+  assert.equal(disk.reference, 'A');
+  await store.cancelSelectionRecovery();
+  await assert.rejects(store.connect(), { code: 'RECOVERY_REQUIRED' });
+  await store.recoverSelection();
+  assert.equal(disk.reference, 'B');
+  assert.equal(store.read().semesters[0].name, 'Semester 1');
+  assert.deepEqual(disk.folders.A, before.A);
+  assert.ok(!Object.keys(disk.folders.B).some(path => path.startsWith('transactions/')));
+});
 function gate() {
   let release;
   const promise = new Promise(resolve => { release = resolve; });

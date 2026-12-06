@@ -3,9 +3,15 @@ import { createRestoreManager, createRestoreSource } from './restore.js';
 // This gate is usable before any domain controller or valid dataset exists.
 export async function openStorage(root, status, storage, {
   source = createRestoreSource(), allowUnconfigured = false, prompt = false,
-  cancellable = false, onStateChange = () => {},
+  cancellable = false, onStateChange = () => {}, selectImmediately = false, existingOnly = false,
 } = {}) {
-  if (!prompt) {
+  if (selectImmediately) {
+    try { return await storage.connect({ existingOnly }); }
+    catch (error) {
+      if (!storage.selectionRecovery) throw error;
+      status.textContent = error.message;
+    }
+  } else if (!prompt) {
     try { await storage.prepare({ allowUnconfigured }); return true; }
     catch (error) { status.textContent = `${error.message} Existing files were preserved.`; }
   }
@@ -36,20 +42,57 @@ export async function openStorage(root, status, storage, {
     let selectionAttempted = false;
     const recoveryVersion = storage.connectionVersion;
     let connectedRecovery;
+    let selectionDialog;
+    let selectionNotice;
+    let cancelRecovery;
     function finish(connected) {
+      selectionDialog?.close?.();
       panel.remove();
       children.forEach((child, index) => { child.hidden = hiddenStates[index]; });
       onStateChange(null);
       resolve(connected);
     }
-    const cancel = () => { if (!busy && cancellable) finish(false); };
+    const cancel = () => {
+      if (busy) return;
+      if (storage.selectionRecovery) { void cancelRecovery(); return; }
+      if (cancellable) finish(false);
+    };
     onStateChange({ cancel });
-    function button(label, operation, { recovery = false } = {}) {
+    function showSelectionRecovery() {
+      if (!storage.selectionRecovery || selectionDialog) return;
+      selectionDialog = root.createElement('dialog');
+      selectionDialog.className = 'timetable-dialog';
+      selectionDialog.setAttribute('data-selection-recovery', '');
+      selectionDialog.setAttribute('role', 'dialog');
+      selectionDialog.setAttribute('aria-labelledby', 'selection-recovery-title');
+      const heading = root.createElement('h2');
+      heading.setAttribute('id', 'selection-recovery-title');
+      heading.textContent = 'Recover selected data folder';
+      selectionNotice = root.createElement('p');
+      selectionNotice.setAttribute('role', 'status');
+      const folder = storage.selectionRecovery.folder?.replace(/^com\.android\.externalstorage\.documents:/, '') || 'the selected folder';
+      selectionNotice.textContent = `${folder} contains an interrupted operation. Recover data using verified originals before opening it. Incomplete changes will be rolled back. Cancel keeps the recovery files and your current connection.`;
+      selectionDialog.append(heading, selectionNotice);
+      panel.append(selectionDialog);
+      button('Recover data', () => storage.recoverSelection(), { selectedRecovery: true, target: selectionDialog });
+      button('Cancel', async () => {
+        await storage.cancelSelectionRecovery();
+        selectionDialog.close?.();
+        selectionDialog.remove();
+        selectionDialog = null;
+        if (cancellable) finish(false);
+        return false;
+      }, { selectedRecovery: true, target: selectionDialog, cancelAction: true });
+      selectionDialog.addEventListener('cancel', event => { event.preventDefault(); cancel(); });
+      selectionDialog.showModal?.();
+    }
+    function button(label, operation, { recovery = false, selectedRecovery = false, target = panel, cancelAction = false } = {}) {
       const element = root.createElement('button');
       element.className = 'outline-button';
       element.textContent = label;
-      element.addEventListener('click', async () => {
+      const act = async () => {
         if (busy) return;
+        if (selectedRecovery ? !storage.selectionRecovery : storage.selectionRecovery) return;
         if (recovery && (!allowRecovery || selectionAttempted || storage.connectionUncertain || storage.connectionVersion !== recoveryVersion)) return;
         busy = true;
         buttons.forEach(button => { button.disabled = true; });
@@ -57,19 +100,22 @@ export async function openStorage(root, status, storage, {
           if (await operation() === false) return;
           finish(true);
         } catch (error) {
-          notice.textContent = `${error.message} Existing files were preserved.`;
-          status.textContent = notice.textContent;
-          // A failed candidate is already discarded. Never offer operations on
-          // the active folder as though they would repair that candidate.
+          const message = `${error.message} Existing files were preserved.`;
+          notice.textContent = message;
+          if (selectionNotice) selectionNotice.textContent = message;
+          status.textContent = message;
+          showSelectionRecovery();
         }
         finally { busy = false; buttons.forEach(button => { button.disabled = false; }); }
-      });
+      };
+      element.addEventListener('click', act);
+      if (cancelAction) cancelRecovery = act;
       buttons.push(element);
       if (recovery) {
         recoveryButtons.push(element);
         element.hidden = !allowRecovery;
       }
-      panel.append(element);
+      target.append(element);
       return element;
     }
     button('Select storage folder', () => {
@@ -77,7 +123,7 @@ export async function openStorage(root, status, storage, {
       allowRecovery = false;
       recoveryButtons.forEach(button => { button.hidden = true; });
       if (connectedRecovery) connectedRecovery.hidden = true;
-      return storage.connect();
+      return storage.connect({ existingOnly });
     });
     if (prompt && !storage.connectionUncertain && (storage.configured || storage.connectionUnavailable)) {
       connectedRecovery = button('Recovery for connected folder', async () => {
@@ -99,5 +145,6 @@ export async function openStorage(root, status, storage, {
       await pending.restore({ confirmed: true });
     }, { recovery: true });
     if (cancellable) button('Not now', () => { finish(false); return false; });
+    showSelectionRecovery();
   });
 }

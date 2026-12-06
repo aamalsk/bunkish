@@ -15,6 +15,7 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
   let preview = false;
   let uncertain = false;
   let writeBlocked = false;
+  let selectionRecovery = null;
   function requireConfirmed() {
     if (uncertain || backend.uncertain) throw Object.assign(new Error('Confirm a data folder before using dataset data.'), { code: 'CONNECTION_UNCERTAIN' });
   }
@@ -50,12 +51,12 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
     writeBlocked = false;
     warning = result?.warning || '';
   }
-  async function load({ existingOnly = false, staged = false } = {}) {
+  async function load({ existingOnly = false, staged = false, selected = false } = {}) {
     const previous = preview ? { data, epoch } : null;
     if (!staged) { data = null; preview = false; epoch++; files = null; }
     let loadedFiles;
     try {
-      loadedFiles = await backend.load();
+      loadedFiles = await backend.load({ selected });
       let loadedData;
       let loadedWarning = '';
       if (!Object.keys(loadedFiles).length) {
@@ -63,9 +64,9 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
         const first = semester('Semester 1');
         loadedData = { datasetId: newId(), revision: newId(), activeId: first.id, settings: {}, semesters: [first] };
         loadedFiles = await createPortableFiles(loadedData);
-        loadedWarning = (await backend.commit(loadedFiles))?.warning || '';
+        loadedWarning = (await backend.commit(loadedFiles, { selected }))?.warning || '';
       } else loadedData = await parsePortableFiles(loadedFiles);
-      await backend.accept?.(loadedFiles);
+      if (selected) await backend.accept?.(loadedFiles);
       // Publish the new dataset and invalidate old adapters only after the
       // native folder reference is durable. Reads during staging still see A.
       files = loadedFiles; data = loadedData; preview = false; warning = loadedWarning;
@@ -101,6 +102,7 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
     get connectionIdentity() { return backend.identity ?? null; },
     get connectionUncertain() { return uncertain || Boolean(backend.uncertain); },
     get connectionUnavailable() { return writeBlocked; },
+    get selectionRecovery() { return selectionRecovery && { ...selectionRecovery }; },
     get configured() { return data !== null && !preview && !uncertain && !backend.uncertain && !writeBlocked; },
     prepare: ({ allowUnconfigured = false } = {}) => enqueue(async () => {
       requireConfirmed();
@@ -119,24 +121,52 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
     async connect({ existingOnly = false } = {}) {
       return enqueue(async () => {
         const previous = { data, files, epoch, preview, warning };
+        let selected = false;
         try {
           // The queue has settled all earlier writes, including failed writes.
           // Opening an independent tree never needs to read or repair the old one.
-          const selected = await backend.select();
-          if (selected?.cancelled) return false;
-          await load({ existingOnly, staged: true });
+          if (selectionRecovery) { await backend.reject?.(); selectionRecovery = null; }
+          const result = await backend.select();
+          if (result?.cancelled) return false;
+          selected = true;
+          await load({ existingOnly, staged: true, selected: true });
           return true;
         } catch (error) {
           data = previous.data; files = previous.files; epoch = previous.epoch;
           preview = previous.preview; warning = previous.warning;
           if (error.code === 'CONNECTION_UNCERTAIN' || backend.uncertain) { uncertain = true; epoch++; }
           if (error.code === 'ACTIVE_FOLDER_UNAVAILABLE') writeBlocked = true;
+          if (selected && error.code === 'RECOVERY_REQUIRED') {
+            selectionRecovery = { folder: backend.selectedIdentity ?? null, existingOnly };
+            throw error;
+          }
           try { await backend.reject?.(); }
           catch { warning = 'The selected folder could not be released. Reopen the app before selecting another folder.'; }
           throw error;
         }
       });
     },
+    recoverSelection: () => enqueue(async () => {
+      if (!selectionRecovery) throw new Error('No selected folder is awaiting recovery.');
+      const { existingOnly } = selectionRecovery;
+      try {
+        await backend.recover({ selected: true, validate: async recovered => {
+          if (Object.keys(recovered).length) await parsePortableFiles(recovered);
+          else if (existingOnly) throw new Error('Select an existing Bunkish data folder containing manifest.json.');
+        } });
+        await load({ existingOnly, staged: true, selected: true });
+        selectionRecovery = null;
+        return true;
+      } catch (error) {
+        if (error.code === 'CONNECTION_UNCERTAIN' || backend.uncertain) { uncertain = true; epoch++; }
+        throw error;
+      }
+    }),
+    cancelSelectionRecovery: () => enqueue(async () => {
+      if (!selectionRecovery) return;
+      await backend.reject?.();
+      selectionRecovery = null;
+    }),
     async recover() {
       return enqueue(async () => {
         requireConfirmed();

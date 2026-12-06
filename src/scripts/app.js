@@ -97,8 +97,9 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         await previousAttendance?.suspend({ preserveOnFailure: true });
         retainUnsaved();
         blockUnconfirmedViews('Opening a data folder. Attendance and recommendations are paused until it finishes.', 'Opening data folder…');
-        const connected = existingOnly ? await semesters.connect({ existingOnly: true }) : await openStorage(document, status, semesters, {
+        const connected = await openStorage(document, status, semesters, {
           prompt: true, cancellable: true,
+          selectImmediately: existingOnly, existingOnly,
           onStateChange: state => { cancelStorage = state?.cancel || null; },
         });
         if (!connected) { if (connectionBlocked()) blockUnconfirmedViews(); return false; }
