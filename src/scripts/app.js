@@ -174,7 +174,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           // Folder selection mounts fresh controllers for the selected dataset.
           return false;
         },
-        onChange: saved => nextAttendance.setTimetable(saved),
+        onChange: (saved, committed) => nextAttendance.setTimetable(saved, committed),
         onBeforeSave: () => nextAttendance.flushHistory(),
         onBackStateChange: () => backNavigation?.sync(),
       });

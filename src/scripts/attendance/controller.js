@@ -265,9 +265,14 @@ export function setupAttendance(
       catch (error) { dirty = true; if (!preserveOnFailure) throw error; }
     },
     resume() { suspended = false; render(false); scheduleRefresh(); },
-    setTimetable(timetable) {
+    setTimetable(timetable, committed) {
       if (suspended || destroyed) return;
-      capture();
+      if (committed) {
+        state.attendance = committed.attendance;
+        state.tracking = committed.tracking || null;
+        unsaved = null;
+        dirty = false;
+      } else capture();
       state.timetable = timetable;
       render();
       scheduleRefresh();

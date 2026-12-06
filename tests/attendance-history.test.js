@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DAYS } from '../src/scripts/timetable/model.js';
-import { captureAttendanceHistory, newAttendance, getHistoricalClasses, markClassAttendance,
+import { captureAttendanceHistory, reconcileAttendanceHistory, newAttendance, getHistoricalClasses, markClassAttendance,
   computeSubjectStats, computeSemesterStats, attendanceHistoryDates, validateAttendance,
   getTodaySchedule, resolveClassStatus, selectOverviewTarget, validateTracking } from '../src/scripts/attendance/model.js';
 import { renderManagement } from '../src/scripts/attendance/management-render.js';
@@ -14,6 +14,54 @@ function schedule() {
   ];
   return { days, subjects: [{ id: 'math', name: 'Mathematics', icon: 'sigma' }], savedAt: '2026-12-02T00:00:00Z' };
 }
+
+test('timetable reconciliation preserves elapsed history and replaces future snapshots', () => {
+  const previous = schedule();
+  previous.savedAt = new Date(2026, 10, 25, 8).toISOString();
+  const morning = new Date(2026, 11, 2, 8);
+  const saveTime = new Date(2026, 11, 2, 10);
+  const tracking = { startedOn: '2026-11-25', endedOn: null };
+  const base = markClassAttendance(captureAttendanceHistory(previous, null, morning, tracking), '2026-11-25', 'a', 'verified', morning);
+  const original = structuredClone(base);
+  for (const change of ['remove', 'reschedule', 'move', 'remove-subject', 'clear']) {
+    const edited = structuredClone(previous);
+    edited.savedAt = saveTime.toISOString();
+    if (change === 'remove') edited.days.Wednesday = [];
+    if (change === 'reschedule') Object.assign(edited.days.Wednesday[1], { start: '15:00', end: '16:00' });
+    if (change === 'move') { edited.days.Thursday = edited.days.Wednesday; edited.days.Wednesday = []; }
+    if (change === 'remove-subject') { edited.subjects = []; edited.days.Wednesday = []; }
+    const next = change === 'clear' ? null : edited;
+    const reconciled = reconcileAttendanceHistory(previous, next, base, saveTime, tracking);
+    assert.deepEqual(getHistoricalClasses(reconciled, '2026-11-25'), getHistoricalClasses(base, '2026-11-25'), change);
+    assert.deepEqual(reconciled.records, base.records, change);
+    assert.deepEqual(getHistoricalClasses(reconciled, '2026-12-02').map(item => item.entry.id), ['a'], change);
+    assert.deepEqual(reconciled.historyPending['2026-12-02']?.map(item => item.entry.start) || [], change === 'reschedule' ? ['15:00'] : [], change);
+    const restarted = captureAttendanceHistory(next, reconciled, new Date(2026, 11, 3, 8), tracking);
+    assert.deepEqual(getHistoricalClasses(restarted, '2026-12-02').map(item => item.entry.id), change === 'reschedule' ? ['a', 'b'] : ['a'], change);
+    assert.deepEqual(base, original, 'Reconciliation must not mutate the original attendance');
+  }
+});
+
+test('timetable reconciliation leaves attendance outside semester boundaries unchanged', () => {
+  const previous = schedule();
+  const morning = new Date(2026, 11, 2, 8);
+  const base = captureAttendanceHistory(previous, null, morning);
+  for (const tracking of [
+    { startedOn: '2026-12-03', endedOn: null },
+    { startedOn: '2026-11-01', endedOn: '2026-12-01' },
+  ]) {
+    const reconciled = reconcileAttendanceHistory(previous, null, base, morning, tracking);
+    assert.deepEqual(reconciled.history['2026-12-02'], base.history['2026-12-02']);
+    assert.deepEqual(reconciled.historyPending, base.historyPending);
+    assert.deepEqual(reconciled.records, base.records);
+  }
+  const tracking = { startedOn: '2026-12-02', endedOn: '2026-12-02' };
+  const edited = { ...previous, days: { ...previous.days, Wednesday: [] } };
+  const reconciled = reconcileAttendanceHistory(previous, edited, base, morning, tracking);
+  const restarted = captureAttendanceHistory(edited, reconciled, new Date(2026, 11, 3, 8), tracking);
+  assert.deepEqual(getHistoricalClasses(restarted, '2026-12-02'), []);
+  assert.equal(computeSubjectStats(edited, restarted, 'math', new Date(2026, 11, 3, 8), tracking).total, 0);
+});
 
 test('automatic history freezes repeated classes and statistics through timetable removal and reload', () => {
   const timetable = schedule();

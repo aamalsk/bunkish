@@ -2,7 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRepository, memoryBackend, timetable } from './helpers/storage.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
-import { newAttendance, markClassAttendance } from '../src/scripts/attendance/model.js';
+import { newAttendance, markClassAttendance, captureAttendanceHistory, getHistoricalClasses, computeSubjectStats } from '../src/scripts/attendance/model.js';
+
+test('a timetable save removes future pending classes before a next-day restart', async () => {
+  const backend = memoryBackend();
+  const morning = new Date(2026, 11, 7, 8);
+  const store = createSemesterStorage({ backend, now: () => morning });
+  await store.prepare();
+  const id = store.read().activeId;
+  const scoped = store.stores(id);
+  const tracking = { startedOn: '2026-12-07', endedOn: null };
+  await store.setTracking(id, tracking);
+  const before = timetable();
+  const removed = before.days.Monday[0].id;
+  before.days.Monday.push({ id: 'kept', subjectId: 'subject-1', start: '11:00', end: '12:00' });
+  await scoped.timetable.save(before);
+  await scoped.attendance.save(captureAttendanceHistory(before, null, morning, tracking));
+  assert.equal((await scoped.attendance.read()).data.historyPending['2026-12-07'].length, 2);
+  const edited = structuredClone(before);
+  edited.days.Monday = edited.days.Monday.filter(entry => entry.id !== removed);
+  edited.savedAt = morning.toISOString();
+  let commits = 0;
+  const commit = backend.commit;
+  backend.commit = async (...args) => { commits++; return commit(...args); };
+  // Terminate immediately after this operation: no controller reconciliation runs.
+  await scoped.timetable.save(edited);
+  assert.equal(commits, 1);
+  const restarted = createSemesterStorage({ backend: memoryBackend(await backend.snapshot()) });
+  await restarted.prepare();
+  const saved = restarted.read().semesters[0];
+  const tuesday = new Date(2026, 11, 8, 8);
+  const attendance = captureAttendanceHistory(saved.timetable, saved.attendance, tuesday, saved.tracking);
+  assert.deepEqual(getHistoricalClasses(attendance, '2026-12-07').map(item => item.entry.id), ['kept']);
+  assert.equal(computeSubjectStats(saved.timetable, attendance, 'subject-1', tuesday, tracking).total, 1);
+});
 
 async function populated() {
   const store = await memoryRepository();

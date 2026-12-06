@@ -2,10 +2,10 @@ import { newId } from '../timetable/model.js';
 import { createPortableFiles, parsePortableFiles } from './portable-storage.js';
 import { validateName, validateDatabase } from './validation.js';
 import { createAndroidStorage } from './android-storage.js';
-import { localDateIso } from '../attendance/model.js';
+import { localDateIso, reconcileAttendanceHistory } from '../attendance/model.js';
 
 const semester = name => ({ id: newId(), name: validateName(name), tracking: { startedOn: localDateIso(), endedOn: null }, timetable: null, attendance: null, draft: null, subjectSettings: {} });
-export function createSemesterStorage({ backend = createAndroidStorage() } = {}) {
+export function createSemesterStorage({ backend = createAndroidStorage(), now = () => new Date() } = {}) {
   let data = null;
   let files = null;
   let epoch = 0;
@@ -192,11 +192,21 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
         const copy = structuredClone(value);
         return mutate(candidate => { find(candidate, id)[key] = copy; }, version);
       };
+      const saveTimetable = (value, clearDraft = false) => {
+        const copy = structuredClone(value);
+        return mutate(candidate => {
+          const item = find(candidate, id);
+          item.attendance = reconcileAttendanceHistory(item.timetable, copy, item.attendance, now(), item.tracking);
+          item.timetable = copy;
+          if (clearDraft) item.draft = null;
+          return { attendance: structuredClone(item.attendance), tracking: structuredClone(item.tracking) };
+        }, version);
+      };
       return {
         timetable: {
           async read() { return { connected: !preview, data: current().timetable }; },
-          async save(value) { const copy = structuredClone(value); return mutate(candidate => { const item = find(candidate, id); item.timetable = copy; item.draft = null; }, version); },
-          clear: () => set('timetable', null),
+          save: value => saveTimetable(value, true),
+          clear: () => saveTimetable(null),
           readDraft: () => current().draft,
           writeDraft: value => set('draft', value),
           clearDraft: () => set('draft', null),

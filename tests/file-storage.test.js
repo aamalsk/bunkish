@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createFileStorage as createRawFileStorage } from '../src/scripts/storage/file-storage.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import { parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
-import { newAttendance, captureAttendanceHistory, markClassAttendance } from '../src/scripts/attendance/model.js';
+import { newAttendance, captureAttendanceHistory, markClassAttendance, getHistoricalClasses, computeSubjectStats } from '../src/scripts/attendance/model.js';
 import { timetable } from './helpers/storage.js';
 
 // The external destination is independent of fault-injected dataset writes.
@@ -46,6 +46,62 @@ async function fixture() {
   await repository.stores(repository.read().activeId).timetable.save(timetable('Original'));
   return { io, repository, original: structuredClone(io.files) };
 }
+
+test('interrupted timetable saves recover timetable and attendance together at every write boundary', async () => {
+  const morning = new Date(2026, 11, 7, 8);
+  const io = disk();
+  const store = createSemesterStorage({ backend: createFileStorage(io), now: () => morning });
+  await store.prepare();
+  const id = store.read().activeId;
+  const scoped = store.stores(id);
+  const tracking = { startedOn: '2026-11-30', endedOn: '2026-12-07' };
+  await store.setTracking(id, tracking);
+  const previous = timetable();
+  previous.savedAt = new Date(2026, 10, 30, 8).toISOString();
+  const removed = previous.days.Monday[0].id;
+  previous.days.Monday.push({ id: 'kept', subjectId: 'subject-1', start: '11:00', end: '12:00' });
+  await scoped.timetable.save(previous);
+  await scoped.attendance.save(markClassAttendance(captureAttendanceHistory(previous, null, morning, tracking), '2026-11-30', removed, 'verified', morning));
+  const edited = structuredClone(previous);
+  edited.days.Monday.shift();
+  edited.savedAt = morning.toISOString();
+  await scoped.timetable.writeDraft({ data: edited, stage: 'review', day: 'Monday', initializedSchedule: true, baseSavedAt: previous.savedAt });
+  const original = structuredClone(io.files);
+  const originalSemester = store.read().semesters[0];
+  io.events.length = 0;
+  await scoped.timetable.save(edited);
+  const committedSemester = store.read().semesters[0];
+  const boundaries = io.events.length;
+  assert.ok(io.events.includes(`write:semesters/${id}/attendance.json`));
+  assert.ok(io.events.includes(`write:semesters/${id}/timetable.json`));
+  for (const tear of [false, true]) {
+    for (let at = 1; at <= boundaries; at++) {
+      const interrupted = disk(original);
+      const saving = createSemesterStorage({ backend: createFileStorage(interrupted), now: () => morning });
+      await saving.prepare();
+      interrupted.fail(at, tear);
+      await saving.stores(id).timetable.save(edited).catch(() => {});
+      // Restart on another installation with only the shared folder and journal.
+      const copy = disk(interrupted.files);
+      const recovery = createFileStorage(copy);
+      await recovery.recover();
+      const firstRecovery = structuredClone(copy.files);
+      await recovery.recover();
+      assert.deepEqual(copy.files, firstRecovery, 'Repeated recovery must be idempotent');
+      const restarted = createSemesterStorage({ backend: recovery });
+      await restarted.prepare();
+      const saved = restarted.read().semesters[0];
+      const removalCommitted = saved.timetable.days.Monday.length === 1;
+      assert.deepEqual(saved, removalCommitted ? committedSemester : originalSemester, `boundary ${at}, torn: ${tear}`);
+      const tuesday = new Date(2026, 11, 8, 8);
+      const attendance = captureAttendanceHistory(saved.timetable, saved.attendance, tuesday, saved.tracking);
+      assert.deepEqual(getHistoricalClasses(attendance, '2026-11-30'), getHistoricalClasses(originalSemester.attendance, '2026-11-30'));
+      assert.deepEqual(getHistoricalClasses(attendance, '2026-12-07').map(item => item.entry.id), removalCommitted ? ['kept'] : [removed, 'kept']);
+      assert.equal(computeSubjectStats(saved.timetable, attendance, 'subject-1', tuesday, tracking).total, removalCommitted ? 3 : 4);
+      assert.ok(!Object.keys(copy.files).some(path => path.startsWith('transactions/')));
+    }
+  }
+});
 
 test('copying only shared files restores data on a new installation', async () => {
   const { io, repository } = await fixture();

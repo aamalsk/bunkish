@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DAYS } from '../src/scripts/timetable/model.js';
 import { setupAttendance } from '../src/scripts/attendance/controller.js';
-import { newAttendance, computeSubjectStats } from '../src/scripts/attendance/model.js';
+import { newAttendance, computeSubjectStats, getHistoricalClasses } from '../src/scripts/attendance/model.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
+import { memoryBackend } from './helpers/storage.js';
 import { memoryAttendance as memoryStorage, memoryRepository } from './helpers/storage.js';
 
 function element() {
@@ -129,6 +131,33 @@ test('attendance setup prompt navigates to timetable when clicked', async () => 
   await app.ready;
   await app.click('open-timetable');
   assert.equal(openedTimetable, true);
+});
+
+test('a committed timetable snapshot prevents stale UI attendance from resurrecting a class as its start time passes', async () => {
+  let currentNow = new Date(2026, 11, 2, 9, 59);
+  const store = createSemesterStorage({ backend: memoryBackend(), now: () => currentNow });
+  await store.prepare();
+  const id = store.read().activeId;
+  await store.setTracking(id, { startedOn: '2026-12-02', endedOn: null });
+  const scoped = store.stores(id);
+  const previous = sampleTimetable();
+  await scoped.timetable.save(previous);
+  const app = screen({ now: () => currentNow, storage: scoped.attendance });
+  await app.ready;
+  app.setTimetable(previous);
+  await app.flushHistory();
+  const edited = structuredClone(previous);
+  edited.days.Wednesday.shift();
+  const committed = await scoped.timetable.save(edited);
+  currentNow = new Date(2026, 11, 2, 10, 1);
+  app.setTimetable(edited, committed);
+  await app.flushHistory();
+  currentNow = new Date(2026, 11, 3, 8);
+  await app.flushHistory();
+  const attendance = (await scoped.attendance.read()).data;
+  assert.deepEqual(getHistoricalClasses(attendance, '2026-12-02').map(item => item.entry.id), ['c-ec', 'c-fp']);
+  assert.equal(attendance.historyPending['2026-12-02'], undefined);
+  app.destroy();
 });
 
 test('attendance updates overview by clock time and supports popup marking in Today’s Classes', async () => {

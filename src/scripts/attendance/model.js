@@ -205,6 +205,17 @@ export function captureAttendanceHistory(timetable, attendance, now = new Date()
   return validateAttendance(next);
 }
 
+export function reconcileAttendanceHistory(previousTimetable, timetable, attendance, now = new Date(), tracking = null) {
+  if (!previousTimetable && !attendance) return attendance;
+  // Freeze elapsed classes using their original schedule and subject details.
+  const captured = captureAttendanceHistory(previousTimetable, attendance, now, tracking);
+  // Today's future snapshots belong to the old timetable. Replace them before
+  // they can become history, including when the timetable is cleared entirely.
+  const today = localDateIso(now);
+  if (captured?.historyPending && isTrackingDate(today, tracking)) delete captured.historyPending[today];
+  return captureAttendanceHistory(timetable, captured, now, tracking);
+}
+
 export function attendanceHistoryDates(attendance) {
   return [...new Set([
     ...Object.keys(attendance?.records || {}).filter(date => Object.keys(attendance.records[date]).length),

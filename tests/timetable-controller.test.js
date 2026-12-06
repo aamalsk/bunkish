@@ -1,9 +1,10 @@
-import { memoryBackend, memoryTimetable } from './helpers/storage.js';
+import { memoryBackend, memoryTimetable, timetable } from './helpers/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newTimetable, defaultClasses } from '../src/scripts/timetable/model.js';
 import { setupTimetable } from '../src/scripts/timetable/controller.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
+import { captureAttendanceHistory } from '../src/scripts/attendance/model.js';
 
 // A small DOM boundary double: exercise real controller handlers without a browser.
 function element() {
@@ -136,6 +137,32 @@ test('failed saves retain the editor and report unsaved changes', async () => {
   assert.match(app.content.innerHTML, /Storage full/);
   assert.ok(storage.readDraft());
   assert.equal((await storage.read()).data, null);
+});
+
+test('saving a class removal hands the committed attendance snapshot to the UI', async () => {
+  const morning = new Date(2026, 11, 7, 8);
+  const semesters = createSemesterStorage({ backend: memoryBackend(), now: () => morning });
+  await semesters.prepare();
+  const id = semesters.read().activeId;
+  const tracking = { startedOn: '2026-12-07', endedOn: null };
+  await semesters.setTracking(id, tracking);
+  const scoped = semesters.stores(id);
+  const previous = timetable();
+  const removed = previous.days.Monday[0].id;
+  previous.days.Monday.push({ id: 'kept', subjectId: 'subject-1', start: '11:00', end: '12:00' });
+  await scoped.timetable.save(previous);
+  await scoped.attendance.save(captureAttendanceHistory(previous, null, morning, tracking));
+  let committed;
+  const app = screen(scoped.timetable, { onChange: (saved, result) => { committed = result; } });
+  await app.ready;
+  await app.click('edit-timetable');
+  await app.modal('delete-class', { id: removed });
+  await app.modal('review');
+  await app.click('save');
+  assert.deepEqual(committed, { attendance: (await scoped.attendance.read()).data, tracking });
+  assert.deepEqual(committed.attendance.historyPending['2026-12-07'].map(item => item.entry.id), ['kept']);
+  assert.equal(scoped.timetable.readDraft(), null);
+  app.destroy();
 });
 
 test('both timetable entry points wait for storage and cancellation creates no draft', async () => {

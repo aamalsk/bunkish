@@ -157,7 +157,7 @@ export function setupTimetable(
       const saved = { ...clone(state.data), savedAt: new Date().toISOString() };
       await autosave.flush();
       await onBeforeSave();
-      await storage.save(saved);
+      const committed = await storage.save(saved);
       state.saved = saved;
       state.data = null;
       state.stage = 'saved';
@@ -165,7 +165,7 @@ export function setupTimetable(
       state.conflict = false;
       state.message = 'Saved timetable to your selected folder.';
       await autosave.discard();
-      onChange(state.saved);
+      onChange(state.saved, committed);
     } finally {
       state.busy = false;
       render({ focus: true });
