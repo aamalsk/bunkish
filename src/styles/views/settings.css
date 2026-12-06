@@ -72,6 +72,13 @@
   flex-shrink: 0;
 }
 
+.semester-dates {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .semester-add {
   justify-content: flex-start;
   color: var(--green);

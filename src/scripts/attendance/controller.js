@@ -51,7 +51,7 @@ export function setupAttendance(
 
   function capture() {
     if (!loaded || destroyed || suspended || state.saving) return;
-    const updated = captureAttendanceHistory(state.timetable, unsaved || state.attendance, now());
+    const updated = captureAttendanceHistory(state.timetable, unsaved || state.attendance, now(), state.tracking);
     if (JSON.stringify(updated) !== JSON.stringify(state.attendance) || dirty) {
       state.attendance = updated;
       dirty = false;
@@ -69,6 +69,7 @@ export function setupAttendance(
   const state = {
     timetable: null,
     attendance: null,
+    tracking: null,
     active: 'attendance',
     message: '',
     promptDismissed: false,
@@ -105,11 +106,12 @@ export function setupAttendance(
     if (historyContent) {
       const dates = attendanceHistoryDates(state.attendance);
       if (!dates.includes(selectedDate)) selectedDate = dates.at(-1) || null;
-      historyContent.innerHTML = `${notice}${renderManagement(state.attendance, selectedDate)}`;
+      historyContent.innerHTML = `${notice}${renderManagement(state.attendance, selectedDate, state.tracking)}`;
     }
     content.innerHTML = `${notice}${renderAttendance(state.timetable, state.attendance, now(), {
       previewMarkup,
       showSetupPrompt: !state.promptDismissed,
+      tracking: state.tracking,
     })}`;
     onBackStateChange();
   }
@@ -117,11 +119,11 @@ export function setupAttendance(
   function openClassPopup(classId, date = null) {
     if (!state.timetable && !date) return;
     const currentNow = now();
-    const todayClasses = date ? getHistoricalClasses(state.attendance, date) : getTodaySchedule(state.timetable, state.attendance, currentNow);
+    const todayClasses = date ? getHistoricalClasses(state.attendance, date) : getTodaySchedule(state.timetable, state.attendance, currentNow, state.tracking);
     const match = todayClasses.find(item => item.entry.id === classId);
     if (!match) return;
 
-    const stats = computeSubjectStats(state.timetable, state.attendance, match.subject.id, currentNow);
+    const stats = computeSubjectStats(state.timetable, state.attendance, match.subject.id, currentNow, state.tracking);
     editingDate = date || localDateIso(currentNow);
     editingId = classId;
     dialog.querySelector('h2').textContent = match.subject.name;
@@ -142,7 +144,7 @@ export function setupAttendance(
       && base.records[dateIso]?.[classId]) {
       base = { ...base, history: { ...base.history, [dateIso]: base.history?.[dateIso] || [] } };
     }
-    const updated = captureAttendanceHistory(state.timetable, markClassAttendance(base, dateIso, classId, status, currentNow), currentNow);
+    const updated = captureAttendanceHistory(state.timetable, markClassAttendance(base, dateIso, classId, status, currentNow), currentNow, state.tracking);
     state.saving = true;
     try {
       await persist(updated);
@@ -220,6 +222,7 @@ export function setupAttendance(
     try {
       const result = await storage.read();
       state.attendance = retainedAttendance || result.data;
+      state.tracking = result.tracking || null;
       dirty = Boolean(retainedAttendance);
       loaded = true;
     } catch (error) {

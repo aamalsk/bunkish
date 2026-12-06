@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRepository, timetable } from './helpers/storage.js';
 import { createPortableFiles, parsePortableFiles, digest, json } from '../src/scripts/storage/portable-storage.js';
+import { newAttendance } from '../src/scripts/attendance/model.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
+import { memoryBackend } from './helpers/storage.js';
 
 async function files() {
   const store = await memoryRepository();
@@ -60,4 +63,42 @@ test('unavailable integrity APIs produce an actionable error before any save', a
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
   try { await assert.rejects(digest('data'), /HTTPS or localhost/); }
   finally { Object.defineProperty(globalThis, 'crypto', descriptor); }
+});
+
+test('legacy folders derive their tracking start without rewriting attendance or guessing an end', async () => {
+  const store = await memoryRepository();
+  const id = store.read().activeId;
+  await store.stores(id).timetable.save(timetable());
+  const attendance = newAttendance('2026-12-02');
+  attendance.records['2026-11-25'] = { old: 'verified' };
+  await store.stores(id).attendance.save(attendance);
+  const source = await store.exportPortableFiles();
+  const index = JSON.parse(source['semesters/index.json']);
+  delete index.semesters[0].tracking;
+  await reseal(source, 'semesters/index.json', index);
+  const backend = memoryBackend(source);
+  const loaded = createSemesterStorage({ backend });
+  await loaded.prepare();
+  assert.deepEqual(loaded.read().semesters[0].tracking, { startedOn: '2026-11-25', endedOn: null });
+  assert.deepEqual(loaded.read().semesters[0].attendance, attendance);
+  assert.deepEqual(await backend.snapshot(), source, 'Opening a legacy folder is read-only');
+  await loaded.rename(id, 'Original semester');
+  const saved = await backend.snapshot();
+  assert.equal(saved[`semesters/${id}/attendance.json`], source[`semesters/${id}/attendance.json`]);
+  assert.deepEqual(JSON.parse(saved['semesters/index.json']).semesters[0].tracking, loaded.read().semesters[0].tracking);
+
+  const timetableOnly = await files();
+  const oldIndex = JSON.parse(timetableOnly['semesters/index.json']);
+  delete oldIndex.semesters[0].tracking;
+  await reseal(timetableOnly, 'semesters/index.json', oldIndex);
+  assert.equal((await parsePortableFiles(timetableOnly)).semesters[0].tracking.startedOn, '2026-12-04');
+});
+
+test('checksummed invalid lifecycle metadata is rejected without accepting a replacement', async () => {
+  const source = await files();
+  for (const tracking of [null, { startedOn: '2026-12-09', endedOn: '2026-12-01' }, { startedOn: 'invalid', endedOn: null }]) {
+    const index = JSON.parse(source['semesters/index.json']);
+    index.semesters[0].tracking = tracking;
+    await assert.rejects(parsePortableFiles(await reseal({ ...source }, 'semesters/index.json', index)));
+  }
 });

@@ -1,4 +1,14 @@
 import { validateDatabase, ID_PATTERN, isObject } from './validation.js';
+import { localDateIso } from '../attendance/model.js';
+
+// Older folders have no lifecycle metadata. Keep their original tracking start
+// and known earlier records; there is no reliable evidence to infer an end date.
+function legacyTracking(item) {
+  const attendance = item.attendance;
+  const dates = [attendance?.startedOn, ...Object.keys(attendance?.records || {}), ...Object.keys(attendance?.history || {}),
+    ...Object.keys(attendance?.historyPending || {})].filter(Boolean).sort();
+  return { startedOn: dates[0] || (item.timetable?.savedAt ? localDateIso(new Date(item.timetable.savedAt)) : localDateIso()), endedOn: null };
+}
 
 export const FORMAT = 'bunkish-folder';
 // Transport-only representation of damaged bytes; never a valid portable document.
@@ -32,7 +42,7 @@ export async function createPortableFiles(data, previous = {}) {
   if (JSON.stringify(serialized) !== JSON.stringify(data)) throw new Error('Data cannot be serialized safely.');
   const files = {};
   files['app-settings.json'] = json({ schemaVersion: 1, activeSemesterId: data.activeId, preferences: data.settings });
-  files['semesters/index.json'] = json({ schemaVersion: 1, semesters: data.semesters.map(({ id, name }) => ({ id, name })) });
+  files['semesters/index.json'] = json({ schemaVersion: 1, semesters: data.semesters.map(item => ({ id: item.id, name: item.name, tracking: item.tracking ?? legacyTracking(item) })) });
   for (const semester of data.semesters) {
     for (const [name, value] of [['timetable', semester.timetable], ['attendance', semester.attendance], ['draft', semester.draft], ['subject-settings', semester.subjectSettings]]) {
       if (value !== null) files[`semesters/${semester.id}/${name}.json`] = json(value);
@@ -74,12 +84,13 @@ export async function parsePortableFiles(files) {
   const allowed = new Set(['manifest.json', 'app-settings.json', 'semesters/index.json']);
   const semesters = index.semesters.map(entry => {
     if (!isObject(entry) || !ID_PATTERN.test(entry.id)) throw new Error('Invalid semester identifier.');
-    const item = { id: entry.id, name: entry.name };
+    const item = { id: entry.id, name: entry.name, tracking: entry.tracking };
     for (const [name, key] of [['timetable', 'timetable'], ['attendance', 'attendance'], ['draft', 'draft'], ['subject-settings', 'subjectSettings']]) {
       const path = `semesters/${entry.id}/${name}.json`;
       allowed.add(path);
       item[key] = files[path] === undefined ? null : object(files[path], path);
     }
+    item.tracking = entry.tracking === undefined ? legacyTracking(item) : entry.tracking;
     return item;
   });
   if (paths.some(path => !allowed.has(path))) throw new Error('The dataset contains an unsafe or unknown file reference.');

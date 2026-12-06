@@ -128,7 +128,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     function updateLabels() {
       if (connectionBlocked()) return;
       const data = semesters.read();
-      const name = data.semesters.find(item => item.id === data.activeId).name;
+      const item = data.semesters.find(item => item.id === data.activeId);
       for (const id of ['attendance', 'timetable', 'management']) {
         const view = document.querySelector(`#${id}-view`);
         let label = view.querySelector('.active-semester-label');
@@ -137,7 +137,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           label.className = 'active-semester-label';
           view.prepend(label);
         }
-        label.textContent = semesters.configured ? `${name} · Active semester` : 'Preview mode · No storage folder selected';
+        label.textContent = semesters.configured ? `${item.name} · ${item.tracking.endedOn ? `Ended ${item.tracking.endedOn}` : 'Active semester'}` : 'Preview mode · No storage folder selected';
       }
     }
 

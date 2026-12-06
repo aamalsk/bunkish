@@ -1,4 +1,5 @@
 import { escapeHtml, icon } from '../timetable/render.js';
+import { localDateIso } from '../attendance/model.js';
 
 export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {}, onOpenFolder = async () => {}, getRecoveryChanges = () => [], onSaveRecovery = async () => {} } = {}) {
   const view = root.querySelector('#settings-view');
@@ -21,10 +22,10 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     content.innerHTML = `${page === 'semesters' ? `<div class="workflow-heading">
       <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
       <h2 data-screen-heading tabindex="-1">Semesters</h2>
-    </div><p class="settings-description">Each semester keeps its own subjects, timetable, attendance and subject settings.</p>
+    </div><p class="settings-description">Each semester keeps its own subjects, timetable, attendance and tracking dates. Switching semesters does not end or reopen them.</p>
     <div class="settings-list">${data.semesters.map(item => `<div class="semester-row">
       <button class="settings-row semester-switch" data-settings-action="switch" data-id="${item.id}" ${item.id === data.activeId ? 'aria-current="true"' : ''}>
-        <span>${escapeHtml(item.name)}</span>${item.id === data.activeId ? '<span class="semester-active">Active</span>' : icon('back', 'settings-chevron')}
+        <span>${escapeHtml(item.name)}<small class="semester-dates">${item.tracking.endedOn ? `Ended ${escapeHtml(item.tracking.endedOn)}` : `Tracking from ${escapeHtml(item.tracking.startedOn)}`}</small></span>${item.id === data.activeId ? '<span class="semester-active">Selected</span>' : icon('back', 'settings-chevron')}
       </button>
       <button class="icon-button more-button" data-settings-action="options" data-id="${item.id}" aria-label="Options for ${escapeHtml(item.name)}">${icon('more')}</button>
     </div>`).join('')}
@@ -76,7 +77,17 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     </form>`);
   }
 
-  async function change(operation, { force = false } = {}) {
+  function trackingForm(id, { ending = false } = {}) {
+    const item = semesters.read().semesters.find(semester => semester.id === id);
+    open(ending ? 'End semester' : 'Tracking dates', `<form data-tracking-form data-id="${id}">
+      <p>Attendance is tracked from the start date through the end date, including both dates. Existing records are kept; records outside these dates remain available in Attendance Management and are excluded from calculations.</p>
+      <label>Start date<input type="date" name="startedOn" required value="${item.tracking.startedOn}"></label>
+      <label>End date${ending ? '' : ' (optional)'}<input type="date" name="endedOn" ${ending ? 'required' : ''} value="${item.tracking.endedOn || (ending ? localDateIso() : '')}"></label>
+      <button class="primary-button" type="submit">${ending ? 'End semester' : 'Save tracking dates'}</button>
+    </form>`);
+  }
+
+  async function change(operation, { force = false, reloadMessage = 'Data restored successfully. Restart Bunkish to reload the restored views.' } = {}) {
     if (busy) return;
     if (isBusy()) throw new Error('Please wait for the current save or folder selection to finish.');
     busy = true;
@@ -90,8 +101,8 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       try { await onChange(activeId, { force }); }
       catch (problem) {
         if (!force) throw problem;
-        message = 'Data restored successfully. Restart Bunkish to reload the restored views.';
-        console.error('Could not reload restored views', problem);
+        message = reloadMessage;
+        console.error('Could not reload updated views', problem);
       }
       if (dialog.open) dialog.close();
     } finally {
@@ -169,6 +180,8 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         const item = semesters.read().semesters.find(semester => semester.id === id);
         open(item.name, `<div class="timetable-menu">
           <button data-semester-action="rename" data-id="${id}">Rename semester</button>
+          <button data-semester-action="tracking" data-id="${id}">Tracking dates</button>
+          <button data-semester-action="${item.tracking.endedOn ? 'confirm-reopen' : 'end'}" data-id="${id}">${item.tracking.endedOn ? 'Reopen semester' : 'End semester'}</button>
           <button data-semester-action="confirm-delete" data-id="${id}">Delete semester</button>
         </div>`);
       }
@@ -184,6 +197,17 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         dialog.close();
         nameForm(id);
       }
+      if (action === 'tracking' || action === 'end') {
+        dialog.close();
+        trackingForm(id, { ending: action === 'end' });
+      }
+      if (action === 'confirm-reopen') {
+        dialog.close();
+        open('Reopen semester?', `<p>Removing the end date resumes automatic attendance. Scheduled classes since the previous end date will also be included. Existing records are kept.</p>
+          <button class="primary-button" data-semester-action="reopen" data-id="${id}">Reopen semester</button>
+          <button class="outline-button semester-cancel" data-semester-action="cancel">Keep semester ended</button>`);
+      }
+      if (action === 'reopen') await change(() => semesters.reopen(id), { force: true, reloadMessage: 'Semester reopened. Restart Bunkish to reload the updated views.' });
       if (action === 'confirm-delete') {
         const item = semesters.read().semesters.find(semester => semester.id === id);
         dialog.close();
@@ -208,9 +232,15 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     event.preventDefault();
     if (busy) return;
     const id = event.target.dataset.id;
-    const name = new root.defaultView.FormData(event.target).get('name');
+    const form = new root.defaultView.FormData(event.target);
     try {
-      await change(() => id ? semesters.rename(id, name) : semesters.create(name));
+      if (event.target.dataset.trackingForm !== undefined) {
+        await change(() => semesters.setTracking(id, { startedOn: form.get('startedOn'), endedOn: form.get('endedOn') || null }),
+          { force: true, reloadMessage: 'Tracking dates saved. Restart Bunkish to reload the updated views.' });
+      } else {
+        const name = form.get('name');
+        await change(() => id ? semesters.rename(id, name) : semesters.create(name));
+      }
     } catch (problem) { report(problem); }
   });
   dialog.querySelector('[data-close-dialog]').addEventListener('click', () => {

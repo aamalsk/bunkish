@@ -2,8 +2,9 @@ import { newId } from '../timetable/model.js';
 import { createPortableFiles, parsePortableFiles } from './portable-storage.js';
 import { validateName, validateDatabase } from './validation.js';
 import { createAndroidStorage } from './android-storage.js';
+import { localDateIso } from '../attendance/model.js';
 
-const semester = name => ({ id: newId(), name: validateName(name), timetable: null, attendance: null, draft: null, subjectSettings: {} });
+const semester = name => ({ id: newId(), name: validateName(name), tracking: { startedOn: localDateIso(), endedOn: null }, timetable: null, attendance: null, draft: null, subjectSettings: {} });
 export function createSemesterStorage({ backend = createAndroidStorage() } = {}) {
   let data = null;
   let files = null;
@@ -171,7 +172,7 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
           clearDraft: () => set('draft', null),
         },
         attendance: {
-          async read() { return { connected: !preview, data: current().attendance }; },
+          async read() { const item = current(); return { connected: !preview, data: item.attendance, tracking: item.tracking }; },
           save: value => set('attendance', value), clear: () => set('attendance', null),
         },
         readSubjectSettings: () => current().subjectSettings,
@@ -180,6 +181,9 @@ export function createSemesterStorage({ backend = createAndroidStorage() } = {})
     },
     async create(name) { const item = semester(name); return mutate(candidate => { candidate.semesters.push(item); return item.id; }); },
     rename: (id, name) => mutate(candidate => { find(candidate, id).name = validateName(name); }),
+    setTracking(id, value) { const copy = structuredClone(value); return mutate(candidate => { find(candidate, id).tracking = copy; }); },
+    end: (id, endedOn = localDateIso()) => mutate(candidate => { find(candidate, id).tracking.endedOn = endedOn; }),
+    reopen: id => mutate(candidate => { find(candidate, id).tracking.endedOn = null; }),
     activate: id => mutate(candidate => { find(candidate, id); candidate.activeId = id; }),
     remove: id => mutate(candidate => {
       find(candidate, id);

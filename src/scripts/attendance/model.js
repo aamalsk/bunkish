@@ -43,6 +43,20 @@ export function addDaysIso(iso, delta) {
   return localDateIso(date);
 }
 
+export function validateTracking(tracking) {
+  if (!tracking || typeof tracking !== 'object' || Array.isArray(tracking)) throw new Error('Invalid semester tracking dates.');
+  parseIsoDate(tracking.startedOn);
+  if (tracking.endedOn !== null) {
+    parseIsoDate(tracking.endedOn);
+    if (tracking.endedOn < tracking.startedOn) throw new Error('The semester end date cannot precede its start date.');
+  }
+  return tracking;
+}
+
+export function isTrackingDate(date, tracking) {
+  return !tracking || (date >= tracking.startedOn && (!tracking.endedOn || date <= tracking.endedOn));
+}
+
 export function newAttendance(startedOn = localDateIso()) {
   parseIsoDate(startedOn);
   return {
@@ -90,7 +104,8 @@ export function validateAttendance(data) {
   return data;
 }
 
-export function resolveClassStatus(entry, dateIso, attendance, now = new Date()) {
+export function resolveClassStatus(entry, dateIso, attendance, now = new Date(), tracking = null) {
+  if (!isTrackingDate(dateIso, tracking)) return 'untracked';
   const explicit = attendance?.records?.[dateIso]?.[entry.id];
   if (ATTENDANCE_STATUSES.includes(explicit)) return explicit;
 
@@ -130,24 +145,26 @@ function getStartedOn(timetable, attendance, todayIso) {
   return todayIso;
 }
 
-function listTrackedDates(timetable, attendance, now) {
+function listTrackedDates(timetable, attendance, now, tracking) {
   const todayIso = localDateIso(now);
-  const startIso = getStartedOn(timetable, attendance, todayIso);
+  const startIso = tracking?.startedOn || getStartedOn(timetable, attendance, todayIso);
+  const endIso = tracking?.endedOn && tracking.endedOn < todayIso ? tracking.endedOn : todayIso;
   const dates = [];
-  for (let current = startIso; current <= todayIso; current = addDaysIso(current, 1)) {
+  for (let current = startIso; current <= endIso; current = addDaysIso(current, 1)) {
     dates.push(current);
   }
   return dates;
 }
 
 // Freeze elapsed classes before a timetable can change.
-export function captureAttendanceHistory(timetable, attendance, now = new Date()) {
+export function captureAttendanceHistory(timetable, attendance, now = new Date(), tracking = null) {
   if (!timetable && !attendance?.historyPending) return attendance;
-  const next = cloneAttendance(attendance || newAttendance(getStartedOn(timetable, attendance, localDateIso(now))));
+  const next = cloneAttendance(attendance || newAttendance(tracking?.startedOn || getStartedOn(timetable, attendance, localDateIso(now))));
   next.history ??= {};
   next.historyPending ??= {};
   // Finish a previously captured day's automatic attendance even if the app was closed.
   for (const [date, classes] of Object.entries(next.historyPending)) {
+    if (!isTrackingDate(date, tracking)) continue;
     const remaining = [];
     for (const item of classes) {
       if (resolveClassStatus(item.entry, date, next, now) === 'pending') {
@@ -163,8 +180,9 @@ export function captureAttendanceHistory(timetable, attendance, now = new Date()
   if (!timetable) return validateAttendance(next);
   const today = localDateIso(now);
   const timetableStart = timetable.savedAt ? localDateIso(new Date(timetable.savedAt)) : today;
-  const dates = new Set([...listTrackedDates(timetable, next, now), ...Object.keys(next.records)]);
+  const dates = new Set([...listTrackedDates(timetable, next, now, tracking), ...Object.keys(next.records)]);
   for (const date of dates) {
+    if (!isTrackingDate(date, tracking)) continue;
     const existing = next.history[date] || [];
     if (date < today && Object.hasOwn(next.history, date)) continue;
     const day = dayNameFromIso(date);
@@ -178,12 +196,12 @@ export function captureAttendanceHistory(timetable, attendance, now = new Date()
       if (subject) next.history[date].push(cloneAttendance({ entry, subject }));
     }
   }
-  const pending = (timetable.days[dayNameFromIso(today)] || [])
+  const pending = (isTrackingDate(today, tracking) ? timetable.days[dayNameFromIso(today)] || [] : [])
     .filter(entry => resolveClassStatus(entry, today, next, now) === 'pending')
     .map(entry => ({ entry, subject: timetable.subjects.find(subject => subject.id === entry.subjectId) }))
     .filter(item => item.subject);
   if (pending.length) next.historyPending[today] = cloneAttendance(pending);
-  else delete next.historyPending[today];
+  else if (isTrackingDate(today, tracking)) delete next.historyPending[today];
   return validateAttendance(next);
 }
 
@@ -214,9 +232,9 @@ function statsEntries(timetable, attendance, date) {
   return timetable?.days[dayNameFromIso(date)] || [];
 }
 
-function statsDates(timetable, attendance, now) {
-  return [...new Set([...listTrackedDates(timetable, attendance, now), ...Object.keys(attendance?.history || {})])]
-    .filter(date => date <= localDateIso(now));
+function statsDates(timetable, attendance, now, tracking) {
+  return [...new Set([...listTrackedDates(timetable, attendance, now, tracking), ...Object.keys(attendance?.history || {})])]
+    .filter(date => date <= localDateIso(now) && isTrackingDate(date, tracking));
 }
 
 export function safeBunkCount(attendedUnits, totalUnits, minPercent = MIN_ATTENDANCE_PERCENT) {
@@ -226,14 +244,14 @@ export function safeBunkCount(attendedUnits, totalUnits, minPercent = MIN_ATTEND
   return Math.max(0, maxTotal - totalUnits);
 }
 
-export function computeSubjectStats(timetable, attendance, subjectId, now = new Date()) {
+export function computeSubjectStats(timetable, attendance, subjectId, now = new Date(), tracking = null) {
   let verified = 0;
   let unverified = 0;
   let absent = 0;
   let cancelled = 0;
 
   if (timetable || attendance?.history) {
-    for (const dateIso of statsDates(timetable, attendance, now)) {
+    for (const dateIso of statsDates(timetable, attendance, now, tracking)) {
       const entries = statsEntries(timetable, attendance, dateIso);
       for (const entry of entries) {
         if (entry.subjectId !== subjectId) continue;
@@ -265,13 +283,13 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
   };
 }
 
-export function computeSemesterStats(timetable, attendance, now = new Date()) {
+export function computeSemesterStats(timetable, attendance, now = new Date(), tracking = null) {
   let verifiedDays = 0;
   let unverifiedDays = 0;
   let absentDays = 0;
 
   if (timetable || attendance?.history) {
-    for (const dateIso of statsDates(timetable, attendance, now)) {
+    for (const dateIso of statsDates(timetable, attendance, now, tracking)) {
       const entries = statsEntries(timetable, attendance, dateIso);
       if (!entries.length) continue;
 
@@ -318,9 +336,10 @@ export function computeSemesterStats(timetable, attendance, now = new Date()) {
   };
 }
 
-export function getTodaySchedule(timetable, attendance, now = new Date()) {
+export function getTodaySchedule(timetable, attendance, now = new Date(), tracking = null) {
   if (!timetable) return [];
   const todayIso = localDateIso(now);
+  if (!isTrackingDate(todayIso, tracking)) return [];
   const dayName = dayNameFromIso(todayIso);
   const entries = DAYS.includes(dayName) ? sortClasses(timetable.days[dayName] || []) : [];
 
@@ -334,9 +353,10 @@ export function getTodaySchedule(timetable, attendance, now = new Date()) {
   });
 }
 
-export function selectOverviewTarget(timetable, now = new Date()) {
+export function selectOverviewTarget(timetable, now = new Date(), tracking = null) {
   if (!timetable) return { mode: 'preview' };
   const todayIso = localDateIso(now);
+  if (!isTrackingDate(todayIso, tracking)) return { mode: 'semester', status: 'semester' };
   const dayName = dayNameFromIso(todayIso);
   const entries = DAYS.includes(dayName) ? sortClasses(timetable.days[dayName] || []) : [];
   const nowMinutes = now.getHours() * 60 + now.getMinutes();

@@ -5,7 +5,8 @@ import { Capacitor } from '@capacitor/core';
 import { fixture } from './helpers/android-device.js';
 import { appDom } from './helpers/app-dom.js';
 import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
-import { newAttendance, addDaysIso, localDateIso } from '../src/scripts/attendance/model.js';
+import { newAttendance, addDaysIso, localDateIso, captureAttendanceHistory,
+  attendanceHistoryDates, computeSubjectStats, computeSemesterStats, markClassAttendance } from '../src/scripts/attendance/model.js';
 
 register(new URL('./helpers/raw-loader.js', import.meta.url));
 const { startApp } = await import('../src/scripts/app.js');
@@ -173,6 +174,7 @@ test('failed manual attendance edits survive the history queue failure and canno
     saved.savedAt = addDaysIso(localDateIso(), -21) + 'T00:00:00.000Z';
     await store.stores(store.read().activeId).timetable.save(saved);
     await store.stores(store.read().activeId).attendance.save(newAttendance(addDaysIso(localDateIso(), -14)));
+    await store.setTracking(store.read().activeId, { startedOn: addDaysIso(localDateIso(), -14), endedOn: null });
   });
   await click('[data-view="management"]');
   const inspect = root.querySelector('[data-history-action="inspect"]');
@@ -347,4 +349,119 @@ test('an unverifiable opaque-provider target does not reactivate stale data from
   await click('[data-view="attendance"]');
   assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
   assert.deepEqual(disk.folders, before);
+});
+
+test('completed semester history and calculations survive actual app switching and a fresh Android storage session', async t => {
+  let first;
+  let second;
+  let tracking;
+  let original;
+  const { app, disk, click, root } = await boot(t, async ({ store }) => {
+    first = store.read().activeId;
+    const saved = store.read().semesters[0].timetable;
+    saved.savedAt = '2020-01-01T00:00:00.000Z';
+    tracking = { startedOn: '2020-01-01', endedOn: '2020-01-31' };
+    await store.stores(first).timetable.save(saved);
+    await store.setTracking(first, tracking);
+    let attendance = captureAttendanceHistory(saved, null, new Date(2020, 0, 31, 20), tracking);
+    const date = attendanceHistoryDates(attendance)[0];
+    attendance = markClassAttendance(attendance, date, saved.days.Monday[0].id, 'absent');
+    await store.stores(first).attendance.save(attendance);
+    second = await store.create('Current semester');
+    original = await store.exportPortableFiles();
+  });
+  const path = `semesters/${first}/attendance.json`;
+  const expected = app.semesters.read().semesters[0];
+  const subject = computeSubjectStats(expected.timetable, expected.attendance, 'subject-1', new Date(), tracking);
+  const semester = computeSemesterStats(expected.timetable, expected.attendance, new Date(), tracking);
+  assert.equal(disk.folders.A[path], original[path]);
+  assert.match(root.querySelector('[data-attendance-content]').innerHTML, /Semester ended on 2020-01-31/);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /data-action="inspect-class"/);
+  await click(settings);
+  await click('[data-settings-action="semesters"]');
+  for (const id of [second, first, second, first]) {
+    await click(`[data-settings-action="switch"][data-id="${id}"]`);
+    await app.attendance.flushHistory();
+    assert.equal(app.semesters.read().semesters[0].tracking.endedOn, tracking.endedOn);
+    assert.equal(app.semesters.read().semesters[1].tracking.endedOn, null);
+  }
+  assert.equal(disk.folders.A[path], original[path]);
+  app.destroy();
+  const dom = await appDom();
+  const restarted = await startApp({ ...dom, storage: disk.session().store, backPlugin: backPlugin() });
+  assert.ok(restarted);
+  t.after(() => restarted.destroy());
+  await restarted.attendance.flushHistory();
+  const item = restarted.semesters.read().semesters[0];
+  assert.deepEqual(item.tracking, tracking);
+  assert.equal(disk.folders.A[path], original[path]);
+  assert.deepEqual(computeSubjectStats(item.timetable, item.attendance, 'subject-1', new Date(), item.tracking), subject);
+  assert.deepEqual(computeSemesterStats(item.timetable, item.attendance, new Date(), item.tracking), semester);
+});
+
+test('Settings ends and reopens the selected semester, refreshes calculations and keeps existing history', async t => {
+  const startedOn = addDaysIso(localDateIso(), -28);
+  const endedOn = addDaysIso(localDateIso(), -14);
+  const { app, disk, click, root } = await boot(t, async ({ store }) => {
+    const id = store.read().activeId;
+    const saved = store.read().semesters[0].timetable;
+    saved.savedAt = `${startedOn}T00:00:00.000Z`;
+    await store.stores(id).timetable.save(saved);
+    await store.stores(id).attendance.save(newAttendance(startedOn));
+    await store.setTracking(id, { startedOn, endedOn: null });
+  });
+  const id = app.semesters.read().activeId;
+  const path = `semesters/${id}/attendance.json`;
+  const original = disk.folders.A[path];
+  const originalData = JSON.parse(original);
+  await click(settings);
+  await click('[data-settings-action="semesters"]');
+  await click(`[data-settings-action="options"][data-id="${id}"]`);
+  await click('[data-semester-action="end"]');
+  const form = root.querySelector('[data-tracking-form]');
+  assert.equal(form.querySelector('[name="startedOn"]').value, startedOn);
+  form.querySelector('[name="endedOn"]').value = endedOn;
+  await form.emit('submit');
+  await app.attendance.flushHistory();
+  assert.equal(root.querySelector('[data-settings-dialog]').open, false);
+  assert.equal(app.semesters.read().activeId, id);
+  assert.deepEqual(app.semesters.read().semesters[0].tracking, { startedOn, endedOn });
+  assert.equal(disk.folders.A[path], original);
+  assert.match(root.querySelector('[data-attendance-content]').innerHTML, new RegExp(`Semester ended on ${endedOn}`));
+  assert.match(root.querySelector('[data-management-content]').innerHTML, /outside this semester’s tracking dates/);
+  const item = app.semesters.read().semesters[0];
+  assert.ok(computeSubjectStats(item.timetable, item.attendance, 'subject-1', new Date(), item.tracking).total
+    < computeSubjectStats(item.timetable, item.attendance, 'subject-1', new Date()).total);
+  await click(`[data-settings-action="options"][data-id="${id}"]`);
+  await click('[data-semester-action="confirm-reopen"]');
+  assert.match(root.querySelector('[data-settings-dialog]').textContent, /since the previous end date/);
+  await click('[data-semester-action="cancel"]');
+  assert.equal(app.semesters.read().semesters[0].tracking.endedOn, endedOn);
+  await click(`[data-settings-action="options"][data-id="${id}"]`);
+  await click('[data-semester-action="confirm-reopen"]');
+  await click('[data-semester-action="reopen"]');
+  await app.attendance.flushHistory();
+  assert.deepEqual(app.semesters.read().semesters[0].tracking, { startedOn, endedOn: null });
+  assert.deepEqual(app.semesters.read().semesters[0].attendance, originalData);
+  const nextSession = disk.session().store;
+  await nextSession.prepare();
+  assert.deepEqual(nextSession.read().semesters[0].tracking, { startedOn, endedOn: null });
+});
+
+test('failed lifecycle writes keep the date editor open and preserve the authoritative semester', async t => {
+  const { app, disk, click, root } = await boot(t);
+  const id = app.semesters.read().activeId;
+  await click(settings);
+  await click('[data-settings-action="semesters"]');
+  await click(`[data-settings-action="options"][data-id="${id}"]`);
+  await click('[data-semester-action="end"]');
+  const before = app.semesters.read();
+  const files = structuredClone(disk.folders.A);
+  disk.hooks.apply = () => { throw new Error('SAF permission revoked'); };
+  await root.querySelector('[data-tracking-form]').emit('submit');
+  assert.equal(root.querySelector('[data-settings-dialog]').open, true);
+  assert.match(root.querySelector('#settings-view').querySelector('[data-dialog-error]').textContent, /SAF permission revoked/);
+  assert.deepEqual(app.semesters.read(), before);
+  assert.deepEqual(disk.folders.A, files);
+  delete disk.hooks.apply;
 });

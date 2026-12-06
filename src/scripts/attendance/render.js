@@ -6,6 +6,7 @@ import {
   computeSubjectStats,
   dayNameFromIso,
   getTodaySchedule,
+  isTrackingDate,
   localDateIso,
   selectOverviewTarget,
 } from './model.js';
@@ -140,14 +141,14 @@ export function renderAttendance(
   timetable,
   attendance,
   now = new Date(),
-  { previewMarkup = '', showSetupPrompt = true } = {},
+  { previewMarkup = '', showSetupPrompt = true, tracking = null } = {},
 ) {
   if (!timetable) {
     return `${previewMarkup}${showSetupPrompt ? renderSetupPromptBanner() : ''}`;
   }
 
-  const target = selectOverviewTarget(timetable, now);
-  const todayClasses = getTodaySchedule(timetable, attendance, now);
+  const target = selectOverviewTarget(timetable, now, tracking);
+  const todayClasses = getTodaySchedule(timetable, attendance, now, tracking);
   const todayIso = localDateIso(now);
   const dayName = dayNameFromIso(todayIso);
 
@@ -163,11 +164,13 @@ export function renderAttendance(
           <p>${escapeHtml(formatTimeRange(entry.start, entry.end))}</p>
         </div>
         ${renderStatusPill(status)}
-      </button>`).join('') : `<p class="empty-day">No classes scheduled for ${escapeHtml(dayName)}.</p>`}`;
+      </button>`).join('') : `<p class="empty-day">${!isTrackingDate(todayIso, tracking)
+    ? (tracking.endedOn && todayIso > tracking.endedOn ? `Semester ended on ${escapeHtml(tracking.endedOn)}. Automatic attendance has stopped.` : `Tracking starts on ${escapeHtml(tracking.startedOn)}.`)
+    : `No classes scheduled for ${escapeHtml(dayName)}.`}</p>`}`;
 
   let overviewConfig;
   if (target.mode === 'subject') {
-    const stats = computeSubjectStats(timetable, attendance, target.subject.id, now);
+    const stats = computeSubjectStats(timetable, attendance, target.subject.id, now, tracking);
     const prefix = target.status === 'current' ? 'Current class' : 'Next class';
     overviewConfig = {
       eyebrow: `${prefix} · ${formatTimeRange(target.entry.start, target.entry.end)}`,
@@ -184,7 +187,7 @@ export function renderAttendance(
       breakdownAbsent: String(stats.absent),
     };
   } else {
-    const stats = computeSemesterStats(timetable, attendance, now);
+    const stats = computeSemesterStats(timetable, attendance, now, tracking);
     const marginText = `${formatCount(stats.safeLeaveDays)} ${stats.safeLeaveDays === 1 ? 'day' : 'days'}`;
     overviewConfig = {
       eyebrow: 'Semester attendance',

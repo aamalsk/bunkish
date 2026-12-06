@@ -125,3 +125,56 @@ test('failed folder selection preserves preview without retaining the rejected t
   const source = await populated();
   await assert.rejects(store.restorePortableFiles(await source.exportPortableFiles(), { confirmed: true }), /select a storage folder/);
 });
+
+test('lifecycle dates survive switching, restart and copying the folder without changing attendance bytes', async () => {
+  const backend = memoryBackend();
+  let store = createSemesterStorage({ backend });
+  await store.prepare();
+  const first = store.read().activeId;
+  await store.stores(first).timetable.save(timetable());
+  await store.stores(first).attendance.save(markClassAttendance(newAttendance('2026-12-04'), '2026-12-04', 'class', 'verified'));
+  const path = `semesters/${first}/attendance.json`;
+  const attendanceBytes = (await backend.snapshot())[path];
+  await store.setTracking(first, { startedOn: '2026-12-01', endedOn: null });
+  await store.end(first, '2026-12-09');
+  const second = await store.create('Next semester');
+  const secondTracking = store.read().semesters[1].tracking;
+  for (const id of [second, first, second, first]) await store.activate(id);
+  assert.deepEqual(store.read().semesters.map(item => item.tracking), [
+    { startedOn: '2026-12-01', endedOn: '2026-12-09' }, secondTracking,
+  ]);
+  assert.equal((await backend.snapshot())[path], attendanceBytes);
+  const index = JSON.parse((await backend.snapshot())['semesters/index.json']);
+  assert.equal(index.semesters[0].tracking.endedOn, '2026-12-09');
+  // A fresh installation uses only the copied folder.
+  store = createSemesterStorage({ backend: memoryBackend(await backend.snapshot()) });
+  await store.prepare();
+  assert.deepEqual((await store.stores(first).attendance.read()).tracking, index.semesters[0].tracking);
+  await store.reopen(first);
+  assert.deepEqual(store.read().semesters[0].tracking, { startedOn: '2026-12-01', endedOn: null });
+  assert.equal((await store.exportPortableFiles())[path], attendanceBytes);
+  const restarted = createSemesterStorage({ backend: memoryBackend(await store.exportPortableFiles()) });
+  await restarted.prepare();
+  assert.deepEqual(restarted.read(), store.read());
+});
+
+test('invalid lifecycle dates and failed lifecycle commits leave memory and authoritative files unchanged', async () => {
+  const backend = memoryBackend();
+  const store = createSemesterStorage({ backend });
+  await store.prepare();
+  const id = store.read().activeId;
+  await store.setTracking(id, { startedOn: '2026-12-02', endedOn: null });
+  const before = store.read();
+  const files = await backend.snapshot();
+  for (const tracking of [{ startedOn: '2026-02-30', endedOn: null }, { startedOn: '2026-12-02', endedOn: '2026-12-01' }]) {
+    await assert.rejects(store.setTracking(id, tracking));
+    assert.deepEqual(store.read(), before);
+    assert.deepEqual(await backend.snapshot(), files);
+  }
+  backend.commit = async () => { throw new Error('Storage full'); };
+  for (const operation of [() => store.end(id, '2026-12-09'), () => store.setTracking(id, { startedOn: '2026-12-01', endedOn: null })]) {
+    await assert.rejects(operation(), /Storage full/);
+    assert.deepEqual(store.read(), before);
+    assert.deepEqual(await backend.snapshot(), files);
+  }
+});

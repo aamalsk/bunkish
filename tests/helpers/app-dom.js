@@ -60,6 +60,7 @@ class Element {
     this.parent = null;
   }
   matches(selector) {
+    if (selector.includes(',')) return selector.split(',').some(part => this.matches(part.trim()));
     const tag = selector.match(/^[a-zA-Z][\w-]*/)?.[0];
     if (tag && tag !== this.tagName) return false;
     const id = selector.match(/#([\w-]+)/)?.[1];

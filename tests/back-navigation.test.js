@@ -162,6 +162,7 @@ async function createHarness({ timetable = null } = {}) {
   let backNavigation;
   const plugin = createFakePlugin();
   const semesters = await memoryRepository();
+  await semesters.setTracking(semesters.read().activeId, { startedOn: '2026-12-02', endedOn: null });
   const attendanceStorage = semesters.stores(semesters.read().activeId).attendance;
   const timetableStorage = semesters.stores(semesters.read().activeId).timetable;
   if (timetable) await timetableStorage.save(timetable);

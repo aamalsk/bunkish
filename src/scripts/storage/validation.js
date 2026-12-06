@@ -1,5 +1,5 @@
 import { validateTimetable } from '../timetable/model.js';
-import { validateAttendance } from '../attendance/model.js';
+import { validateAttendance, validateTracking } from '../attendance/model.js';
 
 export const ID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
@@ -34,6 +34,7 @@ export function validateDatabase(data) {
     if (!isObject(item) || !ID_PATTERN.test(item.id) || ids.has(item.id) || validateName(item.name) !== item.name
       || !isObject(item.subjectSettings)) throw new Error('Invalid semester data.');
     ids.add(item.id);
+    if (item.tracking !== undefined) validateTracking(item.tracking);
     if (item.timetable !== null) validateTimetable(item.timetable);
     if (item.attendance !== null) validateAttendance(item.attendance);
     if (item.draft !== null) validateDraft(item.draft);
