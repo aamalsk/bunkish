@@ -37,3 +37,7 @@ The current target screen size for development and testing is 444 × 985 pixels.
 - Never silently discard, overwrite, or reset user data.
 - Any deviation from this architecture requires explicit developer approval.
 - The web platform may use IndexedDB independently.
+
+### Platform
+
+Bunkish is Android-exclusive, using Capacitor and native SAF storage. Do not introduce standalone browser support, browser persistence, platform-specific fallback backends or browser preview infrastructure. Retain Android WebView compatibility and dependency injection for automated testing.
