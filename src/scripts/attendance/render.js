@@ -42,7 +42,7 @@ export function renderStatusPill(status) {
   return `<span class="class-status pending">${icon('clock')}Pending</span>`;
 }
 
-function renderOverview({ eyebrow, heading, percentage, safe, attendedLabel, attendedValue, absentValue, unverifiedValue, marginLabel, verifiedValue, breakdownUnverified, breakdownAbsent }) {
+function renderOverview({ eyebrow, heading, percentage, safe, attendedLabel, attendedValue, absentValue, unverifiedValue, marginLabel, verifiedValue, breakdownUnverified, breakdownAbsent }, todayBody) {
   const pctText = `${percentage.toFixed(1)}%`;
   const clampedPct = Math.min(100, Math.max(0, percentage)).toFixed(1);
   const badge = safe
@@ -89,7 +89,7 @@ function renderOverview({ eyebrow, heading, percentage, safe, attendedLabel, att
     </div>
   </section>
   <section class="today" aria-labelledby="today-heading">
-    TODAY_PLACEHOLDER
+    ${todayBody}
   </section>
   <div class="details-grid">
     <section class="panel goal" aria-labelledby="goal-heading">
@@ -205,7 +205,7 @@ export function renderAttendance(
     };
   }
 
-  return renderOverview(overviewConfig).replace('TODAY_PLACEHOLDER', todayBody);
+  return renderOverview(overviewConfig, todayBody);
 }
 
 export function renderSubjectPopup({ entry, subject, status, stats }) {

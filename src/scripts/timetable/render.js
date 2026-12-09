@@ -51,8 +51,11 @@ export function renderSchedule(data, day) {
       <div class="schedule-card-heading"><h3 id="schedule-day-heading">${day}</h3><span>${entries.length} ${entries.length === 1 ? 'class' : 'classes'}</span></div>
       <div class="schedule-classes">${entries.length ? entries.map(entry => {
         const subject = data.subjects.find(item => item.id === entry.subjectId);
+        const startText = timeLabel(entry.start);
+        const endText = timeLabel(entry.end);
+        const startLabel = startText.slice(-2) === endText.slice(-2) ? startText.slice(0, -3) : startText;
         return `<div class="schedule-row">
-          <button class="class-time" data-action="edit-class" data-id="${escapeHtml(entry.id)}" aria-label="Edit time for ${escapeHtml(subject.name)}">${timeLabel(entry.start).replace(/ (AM|PM)/, '')} –<br>${timeLabel(entry.end)}</button>
+          <button class="class-time" data-action="edit-class" data-id="${escapeHtml(entry.id)}" aria-label="Edit time for ${escapeHtml(subject.name)}">${startLabel} –<br>${endText}</button>
           <button class="schedule-subject" data-action="edit-class" data-id="${escapeHtml(entry.id)}" aria-label="Edit ${escapeHtml(subject.name)} on ${day}">${icon(subject.icon)}<span>${escapeHtml(subject.name)}</span>${icon('down')}</button>
         </div>`;
       }).join('') : '<p class="empty-day">No classes. Add a class or leave this day free.</p>'}</div>
