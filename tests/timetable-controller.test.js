@@ -48,7 +48,7 @@ function screen(storage, options) {
   const controller = setupTimetable(root, storage, options);
   controller.onNavigate('timetable');
   return {
-    ...controller, content, dialog, error, header,
+    ...controller, content, dialog, error, header, formContent,
     async click(action, dataset = {}) {
       const button = { dataset: { action, ...dataset } };
       await content.events.click({ target: { closest: () => button } });
@@ -137,6 +137,42 @@ test('failed saves retain the editor and report unsaved changes', async () => {
   assert.match(app.content.innerHTML, /Storage full/);
   assert.ok(storage.readDraft());
   assert.equal((await storage.read()).data, null);
+});
+
+test('failed draft discard blocks submissions and retains the draft for editing and retry', async t => {
+  const storage = memoryTimetable();
+  const saved = timetable();
+  await storage.save(saved);
+  const app = screen(storage);
+  t.after(() => app.destroy());
+  await app.ready;
+  await app.click('edit-timetable');
+  await app.flushDraft();
+  await app.click('day', { day: 'Tuesday' });
+  const pendingDraft = app.unsavedDraft();
+  let reject;
+  storage.clearDraft = () => new Promise((_, fail) => { reject = fail; });
+  const discarding = app.modal('discard');
+  await new Promise(resolve => setImmediate(resolve));
+  // A queued submit must also be rejected, even if it bypasses disabled buttons.
+  app.formContent.events.submit({ preventDefault() {}, target: {
+    dataset: { form: 'subject', id: '' }, fields: { name: 'Edit during discard', icon: 'code' },
+  } });
+  assert.deepEqual(app.unsavedDraft(), pendingDraft);
+  assert.equal(app.isBusy(), true);
+  reject(new Error('Discard refused'));
+  await discarding;
+  assert.match(app.content.innerHTML, /Discard refused/);
+  assert.deepEqual(app.unsavedDraft(), pendingDraft);
+  assert.deepEqual((await storage.read()).data, saved);
+  await app.modal('subjects');
+  await app.submit('subject', { name: 'Accepted after failure', icon: 'code' });
+  assert.ok(storage.readDraft().data.subjects.some(subject => subject.name === 'Accepted after failure'));
+  storage.clearDraft = async () => storage.writeDraft(null);
+  await app.modal('discard');
+  assert.equal(storage.readDraft(), null);
+  assert.equal(app.unsavedDraft(), null);
+  assert.equal(app.isBusy(), false);
 });
 
 test('saving a class removal hands the committed attendance snapshot to the UI', async () => {

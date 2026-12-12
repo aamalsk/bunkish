@@ -44,6 +44,7 @@ export function setupTimetable(
     view.classList.toggle('workflow-active', !['empty', 'saved'].includes(state.stage));
     view.setAttribute('aria-busy', String(state.busy));
     content.querySelectorAll('button').forEach(button => { button.disabled = state.busy; });
+    dialog.querySelectorAll('button').forEach(button => { button.disabled = state.busy; });
     if (focus && state.active === 'timetable') content.querySelector('[data-screen-heading]')?.focus();
   }
 
@@ -51,6 +52,13 @@ export function setupTimetable(
     if (!state.data || !['subjects', 'schedule', 'review'].includes(state.stage)) return;
     autosave.schedule({ data: state.data, stage: state.stage, day: state.day,
       initializedSchedule: state.initializedSchedule, baseSavedAt: state.baseSavedAt });
+  }
+
+  async function flushDraft() {
+    // Navigation, Back and lifecycle flushes must not write a discarded
+    // candidate back while an exclusive workflow operation is still pending.
+    if (state.busy && !preparingSetup) await busyTask.catch(() => {});
+    await autosave.flush();
   }
 
   function go(stage, day = state.day) {
@@ -231,11 +239,22 @@ export function setupTimetable(
       return;
     }
     if (name === 'discard') {
-      await autosave.discard(() => storage.clearDraft());
-      state.data = null;
-      state.conflict = false;
-      dialog.close();
-      go('saved');
+      state.busy = true;
+      state.message = 'Discarding draft…';
+      render();
+      onBackStateChange();
+      try {
+        await autosave.discard(() => storage.clearDraft());
+        state.data = null;
+        state.conflict = false;
+        pausedDialog = false;
+        dialog.close();
+        go('saved');
+      } finally {
+        state.busy = false;
+        render();
+        onBackStateChange();
+      }
       return;
     }
     if (name === 'overwrite') { dialog.close(); await save({ overwrite: true }); return; }
@@ -338,7 +357,7 @@ export function setupTimetable(
       try { await startSetup(); } catch (error) { reportError(error); }
     },
     isBusy() { return state.busy || autosave.dirty || autosave.saving; },
-    flushDraft: () => autosave.flush(),
+    flushDraft,
     unsavedDraft() {
       if (!autosave.dirty || !state.data) return null;
       return clone({ data: state.data, stage: ['subjects', 'schedule', 'review'].includes(state.stage) ? state.stage : 'subjects', day: state.day,
@@ -389,7 +408,7 @@ export function setupTimetable(
     },
     onNavigate(name) {
       if (suspended || destroyed) return;
-      if (state.active === 'timetable' && name !== 'timetable') void autosave.flush().catch(reportError);
+      if (state.active === 'timetable' && name !== 'timetable') void flushDraft().catch(reportError);
       state.active = name;
       if (name !== 'timetable' && dialog.open) {
         dialog.close();

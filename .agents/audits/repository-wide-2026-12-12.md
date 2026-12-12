@@ -56,19 +56,23 @@ All rows refer to the previous report. “Pass” means the existing regression 
   - **Verification:** Permanent `tests/attendance-timetable-race.test.js` was added before production changes. Nine of the initial 12 cases failed against the original code (removal, rescheduling and day copy across Attendance/Management navigation and minute refresh); three subject-reassignment cases already passed and remain compatibility controls. All 14 final cases pass, including a manual edit held in flight before reconciliation, explicit prevention of editing during the save, editing afterward, and a refused timetable write that resumes capture/editing against the unchanged timetable. Assertions reopen the portable folder and inspect history, identity, time and totals. Shared commands/results are below.
   - **Related effects / remaining:** All original 281 tests pass, including the previous 11 fixes; the previous report is byte-for-byte unchanged. BUG-002 in this report remains OPEN and untouched: this save coordination does not make draft discard exclusive. No Android runtime or physical SAF timing verification was performed in this pass.
 
-## [ ] BUG-002 — Fresh edits accepted during draft discard can be silently erased
+## [x] BUG-002 — Fresh edits accepted during draft discard can be silently erased
 
 - **Classification:** OTHER
 - **Severity:** MEDIUM
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed by production UI/controller/storage integration.
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/timetable/controller.js:223,232,259`; `src/scripts/storage/draft-autosave.js:36`.
 - **Issue / impact:** “Discard draft” awaits `storage.clearDraft()` without making the workflow busy or disabling its open menu. Other menu actions and form submission remain active. The user can enter Subjects and submit a new edit after discard began; it appears in the editor and becomes a new autosave candidate. When the older discard finishes, `discard()` unconditionally clears that newer candidate, and its caller clears `state.data` and returns to the saved timetable. The newly submitted work disappears without an error or recovery entry. The original draft was intentionally discarded; the defect is losing edits accepted afterward. The saved timetable and existing attendance remain intact in the verified case.
 - **Trigger / realism:** While a discard is still writing, use the still-enabled “Edit subjects” menu item and submit an edit before discard completion, with the new debounce candidate not yet persisted. An uncommon overlap requiring further interaction during a slow operation; lower practical priority than BUG-001, not a normal single-tap discard failure.
 - **Reproduction / evidence:** P03 starts with a saved timetable and draft, holds the first native apply during discard, chooses Edit subjects, adds “Fresh edit after discard began” and submits. The editor displays that subject and `unsavedDraft()` is non-null. Release discard and flush: `unsavedDraft()` and persisted `draft` are both null; reopen Edit subjects and the new subject is absent. No I/O error or invalid input is injected. Also reproduces at the previous audit revision.
 - **Suggested fix / acceptance:** Make discard exclusive through completion, or preserve edits scheduled after it began. Test attempts to edit/dismiss/navigate while discard is pending and verify accepted new work is either retained or explicitly blocked, with no silent loss.
 - **Related:** Previous BUG-008 covers a different form-retention path. No evidence this defect was introduced or worsened by that fix.
+
+- **Attempt 1 — 2026-12-12:** Resolved. `timetable/controller.js` makes discard exclusive with the existing busy state, disables dialog buttons and uses the existing click/submit/cancel/Back guards through completion. `finally` restores editing and synchronizes Back state on success or failure; failed discard retains the draft for editing/retry. External navigation, Back and lifecycle draft flushes wait for the active workflow operation before flushing, preventing an old pending candidate from recreating the discarded draft. Successful discard also clears the foreground dialog-restoration flag so validation cannot reopen its completed menu. No autosave/storage format/backend/dependency changes.
+  - **Verification:** Four permanent regression tests added before production changes all failed on the starting revision and pass after the fix. They cover the original fresh-edit path, duplicate discard, dialog dismissal/Back, queued form submission, deferred navigation/lifecycle flushes, portable restart, editing after completion, failed discard with retained work and retry, and foreground validation during discard. Shared commands and results are below.
+  - **Related effects / remaining:** BUG-001 remains RESOLVED and its 14 tests pass; all previous 11-fix regressions also pass. The older report is unchanged. Controlled JS/bridge integration establishes the ordering; physical Android/SAF and rendered layout remain unverified.
 
 ## Verification limitations
 
@@ -88,3 +92,13 @@ All rows refer to the previous report. “Pass” means the existing regression 
   - `npm run build -- --outDir /tmp/bunkish-bug001-2026-12-12-build` — **passed**; generated output stays outside the repository.
   - `git diff --check` — **passed**. Reviewed the complete production/test diff. Previous report SHA-256 remains `1d34b6e345222ed74b0b9d3046fb9c66d708af74fb2d6f29d949f981ef2bfb07`.
 - **Limitations:** Controlled-clock JavaScript integration with DOM and native bridge doubles; the refused-save case injects a rejection at the timetable storage interface without altering durable data. No native Java changes; Android runtime, actual provider latency/durability, screenshots/layout and physical Back gestures were not exercised. The original audit's device limitations still apply. No push.
+
+## BUG-002 resolution pass — 2026-12-12
+
+- **Revision / working tree:** Started at `ad40ee4`, clean. Changes limited to the timetable controller, regression tests in `tests/app-storage-integration.test.js` and `tests/timetable-controller.test.js`, and this already tracked report. No ignored audit artifacts are added or force-added; original evidence scripts, previous report and README are untouched.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='draft discard blocks|navigation and lifecycle draft flushes|foreground validation during draft discard' tests/app-storage-integration.test.js tests/timetable-controller.test.js` — **4 failed before production changes; 4 passed after the fix**. Tests hold native writes or inject a discard rejection, rather than relying on elapsed delays. Persisted-draft fixtures distinguish actual discard I/O from a no-op clear; mocked debounce timers keep the navigation candidate pending deterministically. Portable reopen confirms discarded work stays discarded and legitimate later edits survive.
+  - `node --test --test-isolation=none` — **299 passed, 0 failed**, including all 295 prior tests; no skipped or cancelled tests.
+  - `npm run build -- --outDir /tmp/bunkish-bug002-2026-12-12-build` — **passed**; generated output stays outside the repository.
+  - `git diff --check` — **passed**. Reviewed the production/test/report diff. Previous report SHA-256 remains `1d34b6e345222ed74b0b9d3046fb9c66d708af74fb2d6f29d949f981ef2bfb07`.
+- **Limitations:** DOM/native bridge doubles and a controller-level injected rejection; no physical Android/SAF, native runtime, screenshots or 444 × 985 layout verification. Original audit limitations still apply. No push.

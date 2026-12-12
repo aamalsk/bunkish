@@ -45,6 +45,124 @@ async function boot(t, setup = async () => {}) {
   return { ...fixtureData, ...dom, app };
 }
 
+test('draft discard blocks new edits, duplicate discard and dismissal until the native write completes', async t => {
+  const { app, root, click, disk } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  await click('[data-action="menu"]');
+  await app.timetable.flushDraft();
+  const original = structuredClone(app.semesters.read().semesters[0]);
+  let release;
+  disk.hooks.apply = () => {
+    if (!release) return new Promise(resolve => { release = resolve; });
+  };
+  const discarding = click('[data-modal-action="discard"]');
+  await until(() => release);
+  const dialog = root.querySelector('[data-timetable-dialog]');
+  const subjects = root.querySelector('[data-modal-action="subjects"]');
+  // Emit directly to test the controller guard as well as disabled controls.
+  await subjects.emit('click');
+  const addSubject = root.querySelector('[data-action="add-subject"]');
+  if (addSubject) {
+    await addSubject.emit('click');
+    const form = root.querySelector('[data-form="subject"]');
+    form.querySelector('[name="name"]').value = 'Fresh edit during discard';
+    form.querySelector('[name="icon"]').value = 'code';
+    await form.emit('submit');
+  }
+  assert.doesNotMatch(root.querySelector('[data-timetable-content]').textContent, /Fresh edit during discard/);
+  assert.equal(app.timetable.isBusy(), true);
+  assert.equal(subjects.disabled, true);
+  let cancelled = false;
+  await dialog.emit('cancel', { preventDefault() { cancelled = true; } });
+  assert.equal(cancelled, true);
+  await dialog.querySelector('[data-close-dialog]').emit('click');
+  assert.equal(dialog.open, true);
+  assert.equal(app.timetable.handleBack(), true);
+  assert.equal(dialog.open, true);
+  await root.querySelector('[data-modal-action="discard"]').emit('click');
+  release();
+  await discarding;
+  delete disk.hooks.apply;
+  await app.timetable.flushDraft();
+  const saved = app.semesters.read().semesters[0];
+  assert.equal(saved.draft, null);
+  assert.deepEqual(saved.timetable, original.timetable);
+  assert.deepEqual(saved.attendance, original.attendance);
+  assert.equal(app.timetable.isBusy(), false);
+  assert.equal(dialog.open, false);
+  await click('[data-action="edit-timetable"]');
+  await click('[data-action="menu"]');
+  await click('[data-modal-action="subjects"]');
+  await click('[data-action="add-subject"]');
+  const form = root.querySelector('[data-form="subject"]');
+  form.querySelector('[name="name"]').value = 'Legitimate edit after discard';
+  form.querySelector('[name="icon"]').value = 'code';
+  await form.emit('submit');
+  await app.timetable.flushDraft();
+  const restarted = disk.session().store;
+  await restarted.prepare();
+  assert.ok(restarted.read().semesters[0].draft.data.subjects.some(item => item.name === 'Legitimate edit after discard'));
+});
+
+test('navigation and lifecycle draft flushes wait for discard without recreating its pending candidate', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { app, root, click, disk } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  await app.timetable.flushDraft();
+  await click('[data-action="day"][data-day="Tuesday"]');
+  await click('[data-action="menu"]');
+  assert.ok(app.timetable.unsavedDraft());
+  let release;
+  disk.hooks.apply = () => {
+    if (!release) return new Promise(resolve => { release = resolve; });
+  };
+  const discarding = click('[data-modal-action="discard"]');
+  await until(() => release);
+  await click('[data-view="attendance"]');
+  let flushed = false;
+  const flushing = app.timetable.flushDraft().then(() => { flushed = true; });
+  root.hidden = true;
+  await root.emit('visibilitychange');
+  await tick();
+  assert.equal(flushed, false);
+  release();
+  await Promise.all([discarding, flushing]);
+  delete disk.hooks.apply;
+  await app.timetable.flushDraft();
+  const restarted = disk.session().store;
+  await restarted.prepare();
+  assert.equal(restarted.read().semesters[0].draft, null);
+  assert.equal(app.timetable.unsavedDraft(), null);
+  assert.equal(app.timetable.isBusy(), false);
+});
+
+test('foreground validation during draft discard does not reopen the completed discard menu', async t => {
+  const { app, root, click, disk } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  await app.timetable.flushDraft();
+  await click('[data-action="menu"]');
+  let release;
+  disk.hooks.apply = () => {
+    if (!release) return new Promise(resolve => { release = resolve; });
+  };
+  const discarding = click('[data-modal-action="discard"]');
+  await until(() => release);
+  const dialog = root.querySelector('[data-timetable-dialog]');
+  const validating = root.emit('visibilitychange');
+  await until(() => !dialog.open);
+  release();
+  await Promise.all([discarding, validating]);
+  delete disk.hooks.apply;
+  await app.timetable.flushDraft();
+  assert.equal(dialog.open, false);
+  assert.equal(app.semesters.read().semesters[0].draft, null);
+  assert.ok(root.querySelector('[data-action="edit-timetable"]'));
+  assert.equal(app.timetable.isBusy(), false);
+});
+
 test('foreground validation detects unchanged timetable corruption before showing cached recommendations', async t => {
   const { app, disk, root, click } = await boot(t);
   root.hidden = true;
