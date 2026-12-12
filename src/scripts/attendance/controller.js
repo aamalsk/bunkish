@@ -15,7 +15,7 @@ import { escapeHtml } from '../timetable/render.js';
 export function setupAttendance(
   root = document,
   storage,
-  { onOpenTimetable = () => {}, now = () => new Date(), onBackStateChange = () => {}, retainedAttendance = null } = {},
+  { onOpenTimetable = () => {}, now = () => new Date(), onBackStateChange = () => {}, retainedAttendance = null, getPreferences = () => ({}) } = {},
 ) {
   const view = root.querySelector('#attendance-view');
   const content = view.querySelector('[data-attendance-content]');
@@ -117,6 +117,7 @@ export function setupAttendance(
       previewMarkup,
       showSetupPrompt: !state.promptDismissed,
       tracking: state.tracking,
+      preferences: getPreferences(),
     })}`;
     onBackStateChange();
   }
@@ -129,11 +130,11 @@ export function setupAttendance(
     const match = todayClasses.find(item => item.entry.id === classId);
     if (!match) return;
 
-    const stats = computeSubjectStats(state.timetable, state.attendance, match.subject.id, currentNow, state.tracking);
+    const stats = computeSubjectStats(state.timetable, state.attendance, match.subject.id, currentNow, state.tracking, getPreferences());
     editingDate = date || localDateIso(currentNow);
     editingId = classId;
     dialog.querySelector('h2').textContent = match.subject.name;
-    dialogContent.innerHTML = renderSubjectPopup({ ...match, stats });
+    dialogContent.innerHTML = renderSubjectPopup({ ...match, stats, preferences: getPreferences() });
     dialogError.hidden = true;
     dialogError.textContent = '';
     dialog.showModal();
@@ -242,6 +243,10 @@ export function setupAttendance(
 
   return {
     ready,
+    refreshPreferences() {
+      render(false);
+      if (dialog.open && editingId) openClassPopup(editingId, editingDate);
+    },
     isSaving() { return state.saving || pendingSaves > 0; },
     isBusy() { return state.saving || pendingSaves > 0 || dirty; },
     canHandleBack() {

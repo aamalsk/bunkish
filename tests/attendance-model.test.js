@@ -183,3 +183,84 @@ test('semester statistics ignore cancelled classes within mixed and fully cancel
   assert.equal(stats.percentage, 100);
   assert.equal(stats.safeLeaveDays, 0);
 });
+
+test('unverified preference recalculates subject and half-day attendance without changing statuses', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 2, 14);
+  const attendance = markClassAttendance(newAttendance('2026-12-02'), '2026-12-02', 'c-bc', 'verified', now);
+  const before = structuredClone(attendance);
+  const off = { treatUnverifiedAsPresent: false };
+  const subjectOn = computeSubjectStats(timetable, attendance, 's-ec', now);
+  const subjectOff = computeSubjectStats(timetable, attendance, 's-ec', now, null, off);
+  assert.equal(subjectOn.percentage, 100);
+  assert.equal(subjectOff.percentage, 0);
+  assert.equal(subjectOff.unverified, 1);
+  assert.equal(subjectOff.absent, 0);
+  assert.equal(subjectOff.total, 1);
+  assert.equal(subjectOff.attended, 0);
+  assert.equal(subjectOff.safe, false);
+  const semesterOn = computeSemesterStats(timetable, attendance, now);
+  const semesterOff = computeSemesterStats(timetable, attendance, now, null, off);
+  assert.equal(semesterOn.percentage, 100);
+  assert.equal(semesterOff.percentage, 0);
+  assert.equal(semesterOff.unverifiedDays, 1);
+  assert.equal(semesterOff.totalDays, 1);
+  assert.equal(semesterOff.absentDays, 0);
+  assert.equal(semesterOff.safeLeaveDays, 0);
+  // One unverified class makes the mixed morning session unverified.
+  assert.equal(semesterOff.verifiedDays, 0);
+  assert.deepEqual(attendance, before);
+  assert.deepEqual(computeSemesterStats(timetable, attendance, now, null, { treatUnverifiedAsPresent: true }), semesterOn);
+});
+
+test('unverified preference preserves cancelled exclusions, tracking bounds and empty totals', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 2, 14);
+  let attendance = newAttendance('2026-12-02');
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-bc', 'cancelled', now);
+  attendance = markClassAttendance(attendance, '2026-12-02', 'c-ec', 'absent', now);
+  const off = { treatUnverifiedAsPresent: false };
+  assert.equal(computeSubjectStats(timetable, attendance, 's-bc', now, null, off).total, 0);
+  const stats = computeSemesterStats(timetable, attendance, now, null, off);
+  assert.equal(stats.absentDays, 0.5);
+  assert.equal(stats.unverifiedDays, 0.5);
+  assert.equal(stats.percentage, 0);
+  const future = { startedOn: '2026-12-03', endedOn: null };
+  assert.equal(computeSemesterStats(timetable, attendance, now, future, off).totalDays, 0);
+  assert.equal(computeSemesterStats(timetable, attendance, now, future, off).percentage, 100);
+});
+
+test('unverified preference changes safe bunk recommendations for subjects and semester', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 23, 14);
+  const attendance = newAttendance('2026-12-02');
+  const off = { treatUnverifiedAsPresent: false };
+  const subject = computeSubjectStats(timetable, attendance, 's-bc', now);
+  assert.equal(subject.unverified, 4);
+  assert.equal(subject.safeLeaveClasses, 1);
+  assert.equal(computeSubjectStats(timetable, attendance, 's-bc', now, null, off).safeLeaveClasses, 0);
+  assert.equal(computeSemesterStats(timetable, attendance, now).safeLeaveDays, 1);
+  assert.equal(computeSemesterStats(timetable, attendance, now, null, off).safeLeaveDays, 0);
+});
+
+test('disabling unverified preserves verified credit and the 75 percent threshold', () => {
+  const timetable = sampleTimetable();
+  const now = new Date(2026, 11, 23, 14);
+  let attendance = newAttendance('2026-12-02');
+  for (const date of ['2026-12-02', '2026-12-09', '2026-12-16']) {
+    for (const id of ['c-bc', 'c-ec', 'c-fp']) attendance = markClassAttendance(attendance, date, id, 'verified', now);
+  }
+  const off = { treatUnverifiedAsPresent: false };
+  const subject = computeSubjectStats(timetable, attendance, 's-bc', now, null, off);
+  assert.equal(subject.percentage, 75);
+  assert.equal(subject.attended, 3);
+  assert.equal(subject.total, 4);
+  assert.equal(subject.safe, true);
+  assert.equal(subject.safeLeaveClasses, 0);
+  const semester = computeSemesterStats(timetable, attendance, now, null, off);
+  assert.equal(semester.percentage, 75);
+  assert.equal(semester.attendedDays, 3);
+  assert.equal(semester.totalDays, 4);
+  assert.equal(semester.safe, true);
+  assert.equal(semester.safeLeaveDays, 0);
+});

@@ -112,3 +112,41 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+.general-settings-list {
+  margin-top: 22px;
+}
+
+.settings-preference-description {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-toggle {
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--muted);
+}
+
+.settings-toggle::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+[aria-checked="true"] > .settings-toggle {
+  background: var(--green);
+}
+
+[aria-checked="true"] > .settings-toggle::before {
+  transform: translateX(18px);
+}

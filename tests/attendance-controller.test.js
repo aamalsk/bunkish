@@ -41,7 +41,7 @@ function sampleTimetable() {
   };
 }
 
-function screen({ now, onOpenTimetable = () => {}, onBackStateChange = () => {}, storage = memoryStorage() }) {
+function screen({ now, getPreferences = () => ({}), onOpenTimetable = () => {}, onBackStateChange = () => {}, storage = memoryStorage() }) {
   const content = element();
   content.innerHTML = '<section class="panel overview">Preview Static</section>';
   const dialog = element();
@@ -78,7 +78,7 @@ function screen({ now, onOpenTimetable = () => {}, onBackStateChange = () => {},
     defaultView: null,
   };
 
-  const controller = setupAttendance(root, storage, { onOpenTimetable, now, onBackStateChange });
+  const controller = setupAttendance(root, storage, { onOpenTimetable, now, onBackStateChange, getPreferences });
 
   return {
     ...controller,
@@ -485,4 +485,36 @@ test('failed history saves keep native Back intercepted until a successful retry
     assert.equal(app.isBusy(), false);
     assert.equal(enabled.at(-1), false);
   } finally { app.destroy(); back.destroy(); }
+});
+
+test('preference refresh updates overview and open subject statistics without writing attendance', async () => {
+  const now = () => new Date(2026, 11, 2, 14);
+  const storage = memoryStorage();
+  await storage.save(newAttendance('2026-12-02'));
+  let preferences = {};
+  const app = screen({ now, storage, getPreferences: () => preferences });
+  await app.ready;
+  app.setTimetable(sampleTimetable());
+  await app.flushHistory();
+  const before = await storage.read();
+  let saves = 0;
+  const save = storage.save;
+  storage.save = async data => { saves++; return save(data); };
+  await app.click('inspect-class', { id: 'c-bc' });
+  assert.match(app.dialogContent.innerHTML, /100.0%/);
+  assert.match(app.dialogContent.innerHTML, /counts as present/);
+  preferences = { treatUnverifiedAsPresent: false };
+  app.refreshPreferences();
+  assert.match(app.content.innerHTML, /0.0%/);
+  assert.match(app.dialogContent.innerHTML, /0.0%/);
+  assert.match(app.dialogContent.innerHTML, /does not count as present/);
+  assert.match(app.dialogContent.innerHTML, /risk-value">0 classes/);
+  assert.equal(app.dialog.open, true);
+  preferences = { treatUnverifiedAsPresent: true };
+  app.refreshPreferences();
+  assert.match(app.dialogContent.innerHTML, /100.0%/);
+  assert.match(app.content.innerHTML, /100.0%/);
+  assert.equal(saves, 0);
+  assert.deepEqual(await storage.read(), before);
+  app.destroy();
 });

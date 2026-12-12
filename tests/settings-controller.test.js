@@ -227,3 +227,51 @@ test('resetting Settings after opening a folder clears old restore confirmation 
   assert.equal(app.dialog.open, false);
   assert.equal(restored, 0);
 });
+
+test('General comes first, uses the supplied icon, and supports Settings and system back', async () => {
+  const app = await screen();
+  assert.ok(app.content.innerHTML.indexOf('data-settings-action="general"') < app.content.innerHTML.indexOf('data-settings-action="semesters"'));
+  assert.match(app.content.innerHTML, /href="#sliders-horizontal"/);
+  await app.click('general');
+  assert.match(app.content.innerHTML, /Treat unverified as present/);
+  assert.match(app.content.innerHTML, /role="switch" aria-checked="true"/);
+  assert.doesNotMatch(app.content.innerHTML, /data-settings-action="semesters"/);
+  assert.equal(app.handleBack(), true);
+  assert.match(app.content.innerHTML, /data-settings-action="semesters"/);
+  await app.click('general');
+  await app.click('back');
+  assert.match(app.content.innerHTML, /data-settings-action="general"/);
+});
+
+test('General saves the shared preference, preserves other settings and notifies immediately', async () => {
+  const app = await screen();
+  await app.semesters.saveSettings({ theme: 'dark' });
+  const before = app.semesters.read().semesters;
+  await app.click('general');
+  await app.click('toggle-unverified');
+  assert.deepEqual(app.semesters.read().settings, { theme: 'dark', treatUnverifiedAsPresent: false });
+  assert.match(app.content.innerHTML, /aria-checked="false"/);
+  assert.equal(app.changes.length, 1);
+  await app.click('toggle-unverified');
+  assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, true);
+  assert.equal(app.changes.length, 2);
+  assert.deepEqual(app.semesters.read().semesters, before);
+});
+
+test('General blocks unsaved or unconfigured storage and reports preference write failures', async () => {
+  const app = await screen();
+  await app.click('general');
+  app.setBusy(true);
+  await app.click('toggle-unverified');
+  assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, undefined);
+  assert.match(app.content.innerHTML, /wait for the current save/);
+  app.setBusy(false);
+  app.semesters.saveSettings = async () => { throw new Error('Storage full'); };
+  await app.click('toggle-unverified');
+  assert.match(app.content.innerHTML, /Storage full/);
+  assert.match(app.content.innerHTML, /aria-checked="true"/);
+  assert.equal(app.changes.length, 0);
+  Object.defineProperty(app.semesters, 'configured', { get: () => false });
+  await app.click('toggle-unverified');
+  assert.match(app.content.innerHTML, /select a storage folder before managing saved data/);
+});

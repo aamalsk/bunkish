@@ -27,7 +27,14 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       return;
     }
     const data = semesters.read();
-    content.innerHTML = `${page === 'semesters' ? `<div class="workflow-heading">
+    content.innerHTML = `${page === 'general' ? `<div class="workflow-heading">
+      <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
+      <h2 data-screen-heading tabindex="-1">General</h2>
+    </div><div class="settings-list general-settings-list">
+      <button type="button" class="settings-row" data-settings-action="toggle-unverified" role="switch" aria-checked="${data.settings.treatUnverifiedAsPresent !== false}" aria-labelledby="unverified-label" aria-describedby="unverified-description">
+        <span><span id="unverified-label">Treat unverified as present</span><small id="unverified-description" class="settings-preference-description">When enabled, unverified classes count as present in attendance calculations.</small></span>
+        <span class="settings-toggle" aria-hidden="true"></span>
+      </button></div>` : page === 'semesters' ? `<div class="workflow-heading">
       <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
       <h2 data-screen-heading tabindex="-1">Semesters</h2>
     </div><p class="settings-description">Each semester keeps its own subjects, timetable, attendance and tracking dates. Switching semesters does not end or reopen them.</p>
@@ -40,7 +47,9 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     <button class="settings-row semester-add" data-settings-action="add">${icon('plus')}Add semester</button></div>`
       : `<h2 class="timetable-title" data-screen-heading tabindex="-1">Settings</h2>
       <p class="settings-description">Manage your semesters and app preferences.</p>
-      <div class="settings-list"><button class="settings-row settings-option" data-settings-action="semesters">
+      <div class="settings-list"><button class="settings-row settings-option" data-settings-action="general">
+        <span class="settings-option-label">${icon('sliders-horizontal')}<span>General</span></span>
+      </button><button class="settings-row settings-option" data-settings-action="semesters">
         <span class="settings-option-label">${icon('school')}<span>Semesters</span></span>
       </button><button class="settings-row settings-option" data-settings-action="backup">
         <span class="settings-option-label">${icon('database')}<span>Create backup</span></span>
@@ -56,7 +65,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     renderRecovery();
     content.querySelectorAll('button').forEach(button => {
-      const needsStorage = ['add', 'options', 'switch', 'backup', 'restore'].includes(button.dataset.settingsAction);
+      const needsStorage = ['add', 'options', 'switch', 'backup', 'restore', 'toggle-unverified'].includes(button.dataset.settingsAction);
       button.disabled = busy || (!semesters.configured && needsStorage);
     });
   }
@@ -135,16 +144,23 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     const { settingsAction: action, id } = button.dataset;
     try {
       if (semesters.connectionUncertain && !['storage', 'open-folder'].includes(action)) throw new Error('Confirm a data folder before using dataset data.');
-      if (!semesters.configured && ['add', 'options', 'switch', 'backup', 'restore'].includes(action)) {
+      if (!semesters.configured && ['add', 'options', 'switch', 'backup', 'restore', 'toggle-unverified'].includes(action)) {
         throw new Error('Add a timetable and select a storage folder before managing saved data.');
       }
-      if (action === 'semesters') {
-        page = 'semesters';
+      if (action === 'semesters' || action === 'general') {
+        page = action;
         message = '';
         render();
         content.querySelector('[data-screen-heading]')?.focus();
       } else if (action === 'back') {
         showMainPage();
+      }
+      if (action === 'toggle-unverified') {
+        await change(() => {
+          const preferences = semesters.read().settings;
+          return semesters.saveSettings({ ...preferences, treatUnverifiedAsPresent: preferences.treatUnverifiedAsPresent === false });
+        });
+        content.querySelector('[data-settings-action="toggle-unverified"]')?.focus();
       }
       if (action === 'storage' || action === 'open-folder') {
         busy = true;
@@ -272,7 +288,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         return true;
       }
       if (busy) return true;
-      if (page === 'semesters') {
+      if (page !== 'settings') {
         showMainPage();
         return true;
       }

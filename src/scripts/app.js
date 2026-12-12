@@ -172,6 +172,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         && entry.data.datasetId === current.datasetId && entry.baseRevision === current.revision && entry.semesterId === id);
       const nextAttendance = setupAttendance(document, storage.attendance, {
         retainedAttendance: retained?.changes.attendance,
+        getPreferences: () => semesters.read().settings,
         onOpenTimetable: () => {
           navigation?.showView('timetable');
           void timetable.startSetup();
@@ -207,7 +208,10 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     const ready = mount(semesters.read().activeId);
     settings = setupSettings(document, semesters, {
       restoration,
-      onChange: (id, options) => mount(id, options),
+      onChange: async (id, options) => {
+        await mount(id, options);
+        attendance.refreshPreferences();
+      },
       onOpenFolder: () => selectStorage({ existingOnly: true }),
       isBusy: () => validating || storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
       onReconnect: () => selectStorage(),

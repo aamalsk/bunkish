@@ -1129,3 +1129,43 @@ test('blocked Settings exports retained edits without reopening a damaged folder
   assert.deepEqual(disk.folders, before);
   assert.equal(app.semesters.connectionUnavailable, true);
 });
+
+test('General preference propagates without remounting, survives SAF restart, and leaves records unchanged', async t => {
+  const { app, root, click, disk } = await boot(t, async ({ store }) => {
+    const id = store.read().activeId;
+    await store.setTracking(id, { startedOn: '2026-12-01', endedOn: null });
+  });
+  const controller = app.attendance;
+  const before = structuredClone(app.semesters.read().semesters);
+  const attendanceContent = root.querySelector('[data-attendance-content]');
+  const originalMarkup = attendanceContent.innerHTML;
+  await click(settings);
+  await click('[data-settings-action="general"]');
+  await click('[data-settings-action="toggle-unverified"]');
+  assert.equal(app.attendance, controller, 'Preference changes refresh the existing controller');
+  assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, false);
+  assert.equal(app.semesters.read().settings.theme, 'dark');
+  assert.equal(root.querySelector('[role="switch"]').attributes['aria-checked'], 'false');
+  assert.notEqual(attendanceContent.innerHTML, originalMarkup);
+  assert.match(attendanceContent.innerHTML, /0.0%/);
+  assert.deepEqual(app.semesters.read().semesters, before);
+  const persisted = await parsePortableFiles(disk.folders.A);
+  assert.equal(persisted.settings.treatUnverifiedAsPresent, false);
+  assert.deepEqual(persisted.semesters, before);
+  assert.equal(JSON.parse(disk.folders.A['app-settings.json']).preferences.treatUnverifiedAsPresent, false);
+
+  app.destroy();
+  const session = disk.session();
+  const restartedDom = await appDom();
+  const restarted = await startApp({ ...restartedDom, storage: session.store, backPlugin: backPlugin() });
+  t.after(() => restarted.destroy());
+  await restarted.attendance.flushHistory();
+  assert.match(restartedDom.root.querySelector('[data-attendance-content]').innerHTML, /0.0%/);
+  await restartedDom.click(settings);
+  await restartedDom.click('[data-settings-action="general"]');
+  assert.equal(restartedDom.root.querySelector('[role="switch"]').attributes['aria-checked'], 'false');
+  await restartedDom.click('[data-settings-action="toggle-unverified"]');
+  assert.equal(restarted.semesters.read().settings.treatUnverifiedAsPresent, true);
+  assert.match(restartedDom.root.querySelector('[data-attendance-content]').innerHTML, /100.0%/);
+  assert.deepEqual(restarted.semesters.read().semesters, before);
+});

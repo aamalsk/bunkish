@@ -141,7 +141,7 @@ export function renderAttendance(
   timetable,
   attendance,
   now = new Date(),
-  { previewMarkup = '', showSetupPrompt = true, tracking = null } = {},
+  { previewMarkup = '', showSetupPrompt = true, tracking = null, preferences = {} } = {},
 ) {
   if (!timetable) {
     return `${previewMarkup}${showSetupPrompt ? renderSetupPromptBanner() : ''}`;
@@ -170,7 +170,7 @@ export function renderAttendance(
 
   let overviewConfig;
   if (target.mode === 'subject') {
-    const stats = computeSubjectStats(timetable, attendance, target.subject.id, now, tracking);
+    const stats = computeSubjectStats(timetable, attendance, target.subject.id, now, tracking, preferences);
     const prefix = target.status === 'current' ? 'Current class' : 'Next class';
     overviewConfig = {
       eyebrow: `${prefix} · ${formatTimeRange(target.entry.start, target.entry.end)}`,
@@ -187,7 +187,7 @@ export function renderAttendance(
       breakdownAbsent: String(stats.absent),
     };
   } else {
-    const stats = computeSemesterStats(timetable, attendance, now, tracking);
+    const stats = computeSemesterStats(timetable, attendance, now, tracking, preferences);
     const marginText = `${formatCount(stats.safeLeaveDays)} ${stats.safeLeaveDays === 1 ? 'day' : 'days'}`;
     overviewConfig = {
       eyebrow: 'Semester attendance',
@@ -208,12 +208,12 @@ export function renderAttendance(
   return renderOverview(overviewConfig, todayBody);
 }
 
-export function renderSubjectPopup({ entry, subject, status, stats }) {
+export function renderSubjectPopup({ entry, subject, status, stats, preferences = {} }) {
   const statusLabel = {
     verified: 'Marked Present',
     absent: 'Marked Absent',
     cancelled: 'Cancelled (excluded from attendance)',
-    unverified: 'Unverified (counts as present)',
+    unverified: preferences.treatUnverifiedAsPresent !== false ? 'Unverified (counts as present)' : 'Unverified (does not count as present)',
     pending: 'Upcoming today',
   }[status];
 

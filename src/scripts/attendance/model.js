@@ -267,7 +267,7 @@ export function safeBunkCount(attendedUnits, totalUnits, minPercent = MIN_ATTEND
   return Math.max(0, maxTotal - totalUnits);
 }
 
-export function computeSubjectStats(timetable, attendance, subjectId, now = new Date(), tracking = null) {
+export function computeSubjectStats(timetable, attendance, subjectId, now = new Date(), tracking = null, preferences = {}) {
   let verified = 0;
   let unverified = 0;
   let absent = 0;
@@ -287,9 +287,8 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
     }
   }
 
-  // Unverified classes count as attended by default.
-  const attended = verified + unverified;
-  const total = attended + absent;
+  const attended = verified + (preferences.treatUnverifiedAsPresent !== false ? unverified : 0);
+  const total = verified + unverified + absent;
   const percentage = total === 0 ? 100 : (attended / total) * 100;
   const safeLeaveClasses = safeBunkCount(attended, total, MIN_ATTENDANCE_PERCENT);
 
@@ -306,7 +305,7 @@ export function computeSubjectStats(timetable, attendance, subjectId, now = new 
   };
 }
 
-export function computeSemesterStats(timetable, attendance, now = new Date(), tracking = null) {
+export function computeSemesterStats(timetable, attendance, now = new Date(), tracking = null, preferences = {}) {
   let verifiedDays = 0;
   let unverifiedDays = 0;
   let absentDays = 0;
@@ -338,8 +337,8 @@ export function computeSemesterStats(timetable, attendance, now = new Date(), tr
     }
   }
 
-  const attendedDays = verifiedDays + unverifiedDays;
-  const totalDays = attendedDays + absentDays;
+  const attendedDays = verifiedDays + (preferences.treatUnverifiedAsPresent !== false ? unverifiedDays : 0);
+  const totalDays = verifiedDays + unverifiedDays + absentDays;
   const percentage = totalDays === 0 ? 100 : (attendedDays / totalDays) * 100;
   const safeLeaveHalfDays = safeBunkCount(
     Math.round(attendedDays * 2),
