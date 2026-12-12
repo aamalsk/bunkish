@@ -173,17 +173,22 @@
   - **Verification:** See the BUG-009 resolution pass below. January date formatting/day increments round-trip in every supported year, with leap-century and year-rollover checks. Capture and uncaptured/captured statistics agree against independently enumerated local calendars at the lower bound, 0999→1000, a modern control and the upper bound; absence editing, rendering and repeated capture remain correct. Early-year portable/legacy datasets retain dates/history and serialize unchanged without migration.
   - **Related / remaining:** All previously resolved regressions remain passing, including BUG-003 and BUG-006 validation/import tests. No other finding is closed. Existing JSON schema and supported year range remain unchanged; malformed date representations are rejected, not coerced or repaired. Physical Android/WebView/SAF behavior remains unverified.
 
-## [ ] BUG-010 — Android Back stays intercepted after attendance saving finishes
+## [x] BUG-010 — Android Back stays intercepted after attendance saving finishes
 
 - **Classification:** OTHER
 - **Severity:** LOW
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed (native enabled-state requests observed through the bridge double)
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/attendance/controller.js:48,58`; `src/scripts/back-navigation.js:25`.
 - **Issue:** Root-screen rendering enables native interception while a history save is pending. Successful queue completion decrements the busy counter without notifying back navigation. The next Back is swallowed while JS finally disables interception; normal exit requires another press.
 - **Reproduction:** P04 completes an automatic root attendance save: `isBusy()` is false but the last native enabled request is true. Pressing Back changes it to false without exiting.
 - **Suggested fix:** Synchronize back state whenever pending-save or manual-saving state settles, including success paths without another render.
+
+- **Attempt 1 — 2026-12-12:** Started at `30f7bed`, clean. Confirmed successful automatic and manual saves left the native Back enabled request stale. `persist()` now notifies after successful pending-counter settlement; manual marking also notifies after clearing `state.saving`. Rejected automatic saves use the existing dirty-state/error render notification, avoiding an intermediate release before unsaved changes are flagged. Destroyed controllers do not send settlement notifications. No native or storage changes.
+  - **Verification:** `node --test --test-isolation=none --test-name-pattern='native Back' tests/attendance-controller.test.js` — before production edits, **2 failed, 1 passed**. `node --test --test-isolation=none tests/attendance-controller.test.js tests/back-navigation.test.js` — **20 passed, 0 failed** afterward. Permanent regressions observe native enabled requests for two queued automatic saves, manual popup completion and failed-save retry; interception remains enabled while queued/dirty and clears without another Back press when settled.
+  - **Full checks:** `npm test` — **25 file-level passes**. Initial `node --test --test-isolation=none` — **279 passed, 2 failures** (BUG-001 rename polling timeout plus parent), while running alongside `npm test`. Focused BUG-001 rerun (`node --test --test-isolation=none --test-name-pattern='foreground validation retains timetable commits' tests/app-storage-integration.test.js`) — **4 passed**; standalone full rerun — **281 passed, 0 failed**. `npm run build -- --outDir /tmp/bunkish-bug010-build` and `git diff --check` passed; final diff reviewed. No changes to the prior regression or its polling helper.
+  - **Limitations:** Controller and Back coordinator execute with a native plugin double; actual Android Back gestures/exit and WebView lifecycle remain unverified. One transient polling timeout remains a test reliability limitation; its cause is not established. All prior fixes pass the final full run; BUG-011 remains pending. Dataset format and compatibility unchanged; no push.
 
 ## [ ] BUG-011 — Attendance navigation label contains a spelling error
 

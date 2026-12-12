@@ -45,7 +45,10 @@ export function setupAttendance(
       if (unsaved === data) unsaved = null;
     });
     queue = result;
-    result.finally(() => { pendingSaves--; }).catch(() => {});
+    result.then(() => {
+      pendingSaves--;
+      if (!destroyed) onBackStateChange();
+    }, () => { pendingSaves--; }).catch(() => {});
     return result;
   }
 
@@ -160,6 +163,7 @@ export function setupAttendance(
       throw error;
     } finally {
       state.saving = false;
+      if (!destroyed) onBackStateChange();
     }
   }
 

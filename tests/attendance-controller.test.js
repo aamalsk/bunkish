@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setupBackNavigation } from '../src/scripts/back-navigation.js';
 import { DAYS } from '../src/scripts/timetable/model.js';
 import { setupAttendance } from '../src/scripts/attendance/controller.js';
 import { newAttendance, computeSubjectStats, getHistoricalClasses } from '../src/scripts/attendance/model.js';
@@ -40,7 +41,7 @@ function sampleTimetable() {
   };
 }
 
-function screen({ now, onOpenTimetable = () => {}, storage = memoryStorage() }) {
+function screen({ now, onOpenTimetable = () => {}, onBackStateChange = () => {}, storage = memoryStorage() }) {
   const content = element();
   content.innerHTML = '<section class="panel overview">Preview Static</section>';
   const dialog = element();
@@ -77,7 +78,7 @@ function screen({ now, onOpenTimetable = () => {}, storage = memoryStorage() }) 
     defaultView: null,
   };
 
-  const controller = setupAttendance(root, storage, { onOpenTimetable, now });
+  const controller = setupAttendance(root, storage, { onOpenTimetable, now, onBackStateChange });
 
   return {
     ...controller,
@@ -404,4 +405,84 @@ test('suspending waits for history writes and old controllers stop background ca
   await app.click('open-timetable');
   assert.equal(opened, 1);
   assert.deepEqual((await storage.read()).data, saved);
+});
+
+
+test('automatic history saves release native Back only after the entire queue settles', async () => {
+  let current = new Date(2026, 11, 2, 10, 30);
+  const releases = [];
+  const enabled = [];
+  let back;
+  const app = screen({ now: () => current,
+    storage: { async read() { return { data: null }; }, save() { return new Promise(resolve => releases.push(resolve)); } },
+    onBackStateChange: () => back?.sync(),
+  });
+  await app.ready;
+  back = setupBackNavigation({ plugin: { async addListener() { return { remove() {} }; },
+    async setEnabled({ enabled: value }) { enabled.push(value); } },
+  isBusy: () => app.isBusy(), handlers: { attendance: () => app } });
+  try {
+    await back.ready;
+    app.setTimetable(sampleTimetable());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(enabled.at(-1), true);
+    current = new Date(2026, 11, 2, 11, 30);
+    app.setTimetable(sampleTimetable());
+    releases.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(app.isSaving(), true);
+    assert.equal(enabled.at(-1), true);
+    releases.shift()();
+    await app.flushHistory();
+    assert.equal(app.isBusy(), false);
+    assert.equal(enabled.at(-1), false, 'Normal Android exit must be restored without another Back press');
+  } finally { app.destroy(); back.destroy(); }
+});
+
+test('manual attendance saves release native Back after closing the popup', async () => {
+  const enabled = [];
+  let back;
+  const app = screen({ now: () => new Date(2026, 11, 2, 10, 30), onBackStateChange: () => back?.sync() });
+  await app.ready;
+  app.setTimetable(sampleTimetable());
+  await app.flushHistory();
+  back = setupBackNavigation({ plugin: { async addListener() { return { remove() {} }; },
+    async setEnabled({ enabled: value }) { enabled.push(value); } },
+  isBusy: () => app.isBusy(), handlers: { attendance: () => app } });
+  try {
+    await back.ready;
+    await app.click('inspect-class', { id: 'c-bc' });
+    assert.equal(enabled.at(-1), true);
+    await app.modal('mark-absent', { id: 'c-bc' });
+    assert.equal(app.dialog.open, false);
+    assert.equal(app.isBusy(), false);
+    assert.equal(enabled.at(-1), false);
+  } finally { app.destroy(); back.destroy(); }
+});
+
+test('failed history saves keep native Back intercepted until a successful retry', async () => {
+  let fail = true;
+  const enabled = [];
+  let back;
+  const app = screen({ now: () => new Date(2026, 11, 2, 10, 30),
+    storage: { async read() { return { data: null }; }, async save() { if (fail) throw new Error('Unavailable'); } },
+    onBackStateChange: () => back?.sync(),
+  });
+  await app.ready;
+  back = setupBackNavigation({ plugin: { async addListener() { return { remove() {} }; },
+    async setEnabled({ enabled: value }) { enabled.push(value); } },
+  isBusy: () => app.isBusy(), handlers: { attendance: () => app } });
+  try {
+    await back.ready;
+    app.setTimetable(sampleTimetable());
+    await assert.rejects(app.flushHistory(), /Unavailable/);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(app.isBusy(), true);
+    assert.equal(enabled.at(-1), true);
+    fail = false;
+    await app.flushHistory();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(app.isBusy(), false);
+    assert.equal(enabled.at(-1), false);
+  } finally { app.destroy(); back.destroy(); }
 });
