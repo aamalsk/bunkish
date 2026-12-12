@@ -187,7 +187,8 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           return false;
         },
         onChange: (saved, committed) => nextAttendance.setTimetable(saved, committed),
-        onBeforeSave: () => nextAttendance.flushHistory(),
+        onBeforeSave: () => nextAttendance.beginTimetableSave(),
+        onAfterSave: () => nextAttendance.endTimetableSave(),
         onBackStateChange: () => backNavigation?.sync(),
       });
       attendance = nextAttendance;

@@ -8,7 +8,7 @@ import { createDraftAutosave } from '../storage/draft-autosave.js';
 export function setupTimetable(
   root = document,
   storage,
-  { onChange = () => {}, onBeforeSave = async () => {}, onBeforeSetup = async () => true, onBackStateChange = () => {}, retainedDraft = null } = {},
+  { onChange = () => {}, onBeforeSave = async () => {}, onAfterSave = () => {}, onBeforeSetup = async () => true, onBackStateChange = () => {}, retainedDraft = null } = {},
 ) {
   const view = root.querySelector('#timetable-view');
   const content = view.querySelector('[data-timetable-content]');
@@ -165,9 +165,10 @@ export function setupTimetable(
       state.baseSavedAt = saved.savedAt;
       state.conflict = false;
       state.message = 'Saved timetable to your selected folder.';
-      await autosave.discard();
       onChange(state.saved, committed);
+      await autosave.discard();
     } finally {
+      onAfterSave();
       state.busy = false;
       render({ focus: true });
     }

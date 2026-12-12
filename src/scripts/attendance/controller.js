@@ -32,6 +32,7 @@ export function setupAttendance(
   let loaded = false;
   let destroyed = false;
   let suspended = false;
+  let timetableSaving = false;
   let pendingSaves = 0;
   let queue = Promise.resolve();
   let dirty = false;
@@ -53,7 +54,7 @@ export function setupAttendance(
   }
 
   function capture() {
-    if (!loaded || destroyed || suspended || state.saving) return;
+    if (!loaded || destroyed || suspended || timetableSaving || state.saving) return;
     const updated = captureAttendanceHistory(state.timetable, unsaved || state.attendance, now(), state.tracking);
     if (JSON.stringify(updated) !== JSON.stringify(state.attendance) || dirty) {
       state.attendance = updated;
@@ -103,8 +104,9 @@ export function setupAttendance(
   function render(updateHistory = true) {
     if (destroyed || suspended) return;
     if (updateHistory) capture();
-    const notice = state.message
-      ? `<p class="timetable-notice" role="status">${escapeHtml(state.message)}</p>`
+    const message = timetableSaving ? 'Saving timetable… Attendance editing will resume when it finishes.' : state.message;
+    const notice = message
+      ? `<p class="timetable-notice" role="status">${escapeHtml(message)}</p>`
       : '';
     if (historyContent) {
       const dates = attendanceHistoryDates(state.attendance);
@@ -120,6 +122,7 @@ export function setupAttendance(
   }
 
   function openClassPopup(classId, date = null) {
+    if (timetableSaving) return;
     if (!state.timetable && !date) return;
     const currentNow = now();
     const todayClasses = date ? getHistoricalClasses(state.attendance, date) : getTodaySchedule(state.timetable, state.attendance, currentNow, state.tracking);
@@ -140,6 +143,7 @@ export function setupAttendance(
   async function markClass(classId, status) {
     const currentNow = now();
     if (state.saving || destroyed || suspended || editingId !== classId || !editingDate) return;
+    if (timetableSaving) throw new Error('Wait for the timetable to finish saving before editing attendance.');
     if (!loaded) throw new Error('Attendance could not be loaded. Restart the app before editing.');
     const dateIso = editingDate;
     let base = state.attendance || newAttendance(dateIso);
@@ -262,6 +266,22 @@ export function setupAttendance(
       return false;
     },
     async flushHistory() { capture(); await queue; },
+    async beginTimetableSave() {
+      // Capture and drain edits against the old timetable, then keep that
+      // revision from producing more writes until its replacement is handed off.
+      capture();
+      timetableSaving = true;
+      if (dialog.open) dialog.close();
+      editingDate = null;
+      editingId = null;
+      render(false);
+      await queue;
+    },
+    endTimetableSave() {
+      timetableSaving = false;
+      render();
+      scheduleRefresh();
+    },
     unsavedAttendance() { return unsaved || dirty ? structuredClone(unsaved || state.attendance) : null; },
     pause() { suspended = true; clearTimer(); if (dialog.open) dialog.close(); },
     async suspend({ preserveOnFailure = false } = {}) {
