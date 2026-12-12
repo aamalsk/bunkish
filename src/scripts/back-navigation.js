@@ -9,6 +9,7 @@ export function setupBackNavigation({
   getCurrentView = () => 'attendance',
   showRootView = () => {},
   handlers = {},
+  overlay = null,
   isBusy = () => false,
   onBusyBack = () => {},
 } = {}) {
@@ -17,6 +18,7 @@ export function setupBackNavigation({
   let destroyed = false;
 
   function canHandleBack() {
+    if (overlay?.isOpen()) return true;
     if (isBusy()) return true;
     const view = getCurrentView();
     if (view !== 'attendance') return true;
@@ -37,6 +39,7 @@ export function setupBackNavigation({
   }
 
   function handleBack() {
+    if (overlay?.handleBack()) { sync(); return true; }
     if (isBusy()) { onBusyBack(); sync(); return true; }
     const view = getCurrentView();
     const controller = handlers[view]?.();

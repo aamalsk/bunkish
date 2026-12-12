@@ -1,3 +1,5 @@
+import { createUpdater } from './updater/controller.js';
+import { setupUpdaterDialog } from './updater/view.js';
 import { loadPartials } from './partials.js';
 import { setupNavigation } from './navigation.js';
 import { templates } from './templates.js';
@@ -10,7 +12,7 @@ import { openStorage } from './storage/recovery.js';
 import { setupBackNavigation } from './back-navigation.js';
 import { requireNativePlugin } from './native-plugins.js';
 
-export async function startApp({ root = globalThis.document, host = globalThis.window, storage = null, backPlugin } = {}) {
+export async function startApp({ root = globalThis.document, host = globalThis.window, storage = null, backPlugin, updaterPlugin } = {}) {
   const document = root;
   const window = host;
   const status = document.querySelector('.loading-status');
@@ -29,6 +31,9 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     let navigation;
     let backNavigation;
     let settings;
+    let updater;
+    let updaterDialog;
+    const syncUi = () => { backNavigation?.sync(); queueMicrotask(() => updater?.wake()); };
     let attendance;
     let timetable;
     let mountedId;
@@ -38,6 +43,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     let cancelStorage = null;
     let validating = false;
     let foregroundPending = false;
+    let foregroundValidation = Promise.resolve();
     let backgroundVersion = 0;
     let destroyed = false;
     const recoveryChanges = new Map();
@@ -177,7 +183,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           navigation?.showView('timetable');
           void timetable.startSetup();
         },
-        onBackStateChange: () => backNavigation?.sync(),
+        onBackStateChange: syncUi,
       });
       const nextTimetable = setupTimetable(document, storage.timetable, {
         retainedDraft: retained?.changes.draft,
@@ -190,7 +196,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         onChange: (saved, committed) => nextAttendance.setTimetable(saved, committed),
         onBeforeSave: () => nextAttendance.beginTimetableSave(),
         onAfterSave: () => nextAttendance.endTimetableSave(),
-        onBackStateChange: () => backNavigation?.sync(),
+        onBackStateChange: syncUi,
       });
       attendance = nextAttendance;
       timetable = nextTimetable;
@@ -207,6 +213,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
 
     const ready = mount(semesters.read().activeId);
     settings = setupSettings(document, semesters, {
+      getUpdater: () => updater,
       restoration,
       onChange: async (id, options) => {
         await mount(id, options);
@@ -224,17 +231,58 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         recoveryChanges.delete(entry[0]);
         return true;
       },
-      onBackStateChange: () => backNavigation?.sync(),
+      onBackStateChange: syncUi,
     });
+    // Supplying storage is the existing automated-test injection boundary.
+    if (updaterPlugin || !storage) {
+      updaterDialog = setupUpdaterDialog(document, () => updater);
+      let settingsKey = '';
+      let updatePreferences = {};
+      updater = createUpdater({
+        plugin: () => updaterPlugin || requireNativePlugin('AppUpdater'),
+        preferences: {
+          get: () => {
+            if (!connectionBlocked()) updatePreferences = semesters.read().settings;
+            return updatePreferences;
+          },
+          canSave: () => semesters.configured && !connectionBlocked(),
+          save: value => semesters.saveSettings(value),
+        },
+        canPresent: () => !document.hidden && !loading && !validating && !storageRequest
+          && !semesters.isBusy() && !attendance.isBusy() && !timetable.isBusy() && !settings.isBusy()
+          && ['attendance', 'settings'].includes(currentView)
+          && !Array.from(document.querySelectorAll('dialog')).some(item => item.open),
+        prepareInstall: async () => {
+          // The modal blocks new edits while these queues drain.
+          await foregroundValidation;
+          if (validating || storageRequest || loading || settings.isBusy()) throw new Error('Wait for the current data operation, then download the update again.');
+          if (!connectionBlocked()) {
+            await timetable.flushDraft();
+            await attendance.flushHistory();
+          }
+          if (semesters.isBusy() || attendance.isBusy() || timetable.isBusy() || unsavedChanges().length) {
+            throw new Error('Save or resolve pending data changes before installing an update.');
+          }
+        },
+        onChange: state => {
+          updaterDialog.render(state);
+          const key = `${state.mode}:${state.version}:${updater?.enabled}:${updater?.saving}`;
+          if (key !== settingsKey) { settingsKey = key; settings.refresh(); }
+        },
+        onBackStateChange: () => backNavigation?.sync(),
+      });
+    }
     navigation = setupNavigation(document, window, name => {
       currentView = name;
       if (!connectionBlocked()) { timetable.onNavigate(name); attendance.onNavigate(name); }
       settings.onNavigate(name);
       if (name === 'settings') settings.refresh();
+      updater?.wake();
       backNavigation?.sync();
     });
     backNavigation = setupBackNavigation({
       plugin: backPlugin,
+      overlay: { isOpen: () => Boolean(updater?.state.visible), handleBack: () => updater?.handleBack() },
       getCurrentView: () => currentView,
       isBusy: () => validating || storageRequest || semesters.isBusy() || timetable.isBusy() || attendance.isBusy(),
       onBusyBack: () => {
@@ -252,13 +300,18 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       },
     });
     await Promise.all([ready, backNavigation.ready]);
-    async function onVisibility() {
+    function onVisibility() {
+      foregroundValidation = revalidateVisibility();
+      return foregroundValidation;
+    }
+    async function revalidateVisibility() {
       if (document.hidden) {
+        updater?.background();
         backgroundVersion++;
         if (!storageRequest && !connectionBlocked()) void timetable.flushDraft().catch(() => {});
         return;
       }
-      if (connectionBlocked() || !semesters.configured) return;
+      if (connectionBlocked() || !semesters.configured) { updater?.foreground(); return; }
       if (storageRequest || loading) { foregroundPending = true; return; }
       foregroundPending = false;
       retainUnsaved();
@@ -284,15 +337,19 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           updateLabels();
           settings.refresh();
         }
-        if (!destroyed) backNavigation.sync();
+        if (!destroyed) { backNavigation.sync(); updater?.foreground(); }
       }
     }
+    const wakeUpdater = () => { queueMicrotask(() => updater?.wake()); };
+    document.addEventListener('click', wakeUpdater);
+    document.addEventListener('close', wakeUpdater, true);
     document.addEventListener('visibilitychange', onVisibility);
     backNavigation.sync();
     status.remove();
-    return { semesters, selectStorage, navigation, get settings() { return settings; }, get timetable() { return timetable; }, get attendance() { return attendance; },
+    updater?.foreground();
+    return { semesters, selectStorage, navigation, updater, get settings() { return settings; }, get timetable() { return timetable; }, get attendance() { return attendance; },
       recoveryChanges: unsavedChanges,
-      destroy() { destroyed = true; removeIntegrityListener?.(); attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); } };
+      destroy() { destroyed = true; updater?.destroy(); updaterDialog?.destroy(); removeIntegrityListener?.(); attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); document.removeEventListener('click', wakeUpdater); document.removeEventListener('close', wakeUpdater, true); } };
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;
     status.setAttribute('role', 'alert');

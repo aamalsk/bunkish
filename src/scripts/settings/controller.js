@@ -1,7 +1,8 @@
 import { escapeHtml, icon } from '../timetable/render.js';
+import { updatesSettings } from '../updater/view.js';
 import { localDateIso } from '../attendance/model.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {}, getRecoveryChanges = () => [], onSaveRecovery = async () => {} } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {}, getRecoveryChanges = () => [], onSaveRecovery = async () => {}, getUpdater = () => null } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -20,10 +21,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   function render() {
     if (semesters.connectionUncertain || semesters.connectionUnavailable) {
       content.innerHTML = '<h2>Confirm your data folder</h2><p role="alert">The active folder connection could not be confirmed. Attendance recommendations and dataset operations are paused. Open or reconnect a folder to continue.</p><button class="settings-row" data-settings-action="storage">Select data folder</button>';
-      if (semesters.integrityProblem) content.querySelector('[role="alert"]').textContent = semesters.integrityProblem;
       if (message) content.innerHTML += `<p class="settings-message" role="status">${escapeHtml(message)}</p>`;
+      if (getUpdater()) content.innerHTML += updatesSettings(getUpdater(), false);
+      if (semesters.integrityProblem) content.querySelector('[role="alert"]').textContent = semesters.integrityProblem;
       renderRecovery();
-      content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+      content.querySelectorAll('button').forEach(button => { button.disabled = button.disabled || busy; });
+      onBackStateChange();
       return;
     }
     const data = semesters.read();
@@ -69,14 +72,16 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       </button><button class="settings-row settings-option" data-settings-action="storage-backup">
         <span class="settings-option-label">${icon('storage-database')}<span>Storage, Backup &amp; Restore</span></span>
       </button></div>`}
+      ${page === 'settings' ? updatesSettings(getUpdater(), semesters.configured) : ''}
       ${!semesters.configured ? '<p class="settings-message" role="status">Explore Bunkish freely. Add a timetable to select a storage folder before managing semesters, backups or saved preferences.</p>' : ''}
       ${semesters.warning ? `<p class="settings-message" role="status">${escapeHtml(semesters.warning)}</p>` : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     renderRecovery();
     content.querySelectorAll('button').forEach(button => {
       const needsStorage = ['add', 'options', 'switch', 'backup', 'restore', 'toggle-unverified'].includes(button.dataset.settingsAction);
-      button.disabled = busy || (!semesters.configured && needsStorage);
+      button.disabled = button.disabled || busy || (!semesters.configured && needsStorage);
     });
+    onBackStateChange();
   }
 
   function open(title, html) {
@@ -152,10 +157,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
     if (!button || busy) return;
     const { settingsAction: action, id } = button.dataset;
     try {
-      if (semesters.connectionUncertain && action !== 'storage') throw new Error('Confirm a data folder before using dataset data.');
+      if (semesters.connectionUncertain && !['storage', 'check-updates'].includes(action)) throw new Error('Confirm a data folder before using dataset data.');
       if (!semesters.configured && ['add', 'options', 'switch', 'backup', 'restore', 'toggle-unverified'].includes(action)) {
         throw new Error('Add a timetable and select a storage folder before managing saved data.');
       }
+      if (action === 'check-updates') { await getUpdater()?.check(true); return; }
+      if (action === 'toggle-updates') { await getUpdater()?.toggle(); return; }
       if (action === 'semesters' || action === 'general' || action === 'storage-backup') {
         page = action;
         message = '';
@@ -287,6 +294,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   return {
     destroy() { pendingRestore = null; },
     refresh: render,
+    isBusy: () => busy,
     reset() { pendingRestore = null; if (dialog.open) dialog.close(); page = 'settings'; message = ''; render(); },
     handleBack() {
       if (dialog.open) {
