@@ -2,8 +2,14 @@ import { requireNativePlugin } from '../native-plugins.js';
 import { createFileStorage } from './file-storage.js';
 export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorage')) {
   function connection(token, folder) {
+    let entryCount;
     return { token, folder, storage: createFileStorage({
-      async read() { return (await plugin.read({ connection: token })).files; },
+      async read() {
+        const result = await plugin.read({ connection: token });
+        entryCount = result.entries;
+        return result.files;
+      },
+      get entryCount() { return entryCount; },
       apply: operation => plugin.apply({ ...operation, connection: token }),
     }) };
   }

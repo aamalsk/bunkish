@@ -85,6 +85,60 @@ public class DatasetStoragePluginTest {
             .put("writes", new JSObject().put("app-settings.json", after)));
         plugin.apply(call); return call;
     }
+    private JSObject restoreFiles(Uri tree) throws Exception {
+        RestoreStoragePlugin restore = new RestoreStoragePlugin() {
+            @Override public Context getContext() { return context; }
+        };
+        Class<?> budget = Class.forName("com.bunkish.app.RestoreStoragePlugin$Budget");
+        java.lang.reflect.Constructor<?> constructor = budget.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        Method read = RestoreStoragePlugin.class.getDeclaredMethod("readChildren", Uri.class, String.class, JSObject.class, budget);
+        read.setAccessible(true);
+        JSObject result = new JSObject();
+        read.invoke(restore, DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
+            "", result, constructor.newInstance());
+        return result;
+    }
+    @Test public void maximumFileTreeImportsAndStagedRestoreJournalsRemainReadable() throws Exception {
+        // Native boundary fixture only: JSON contents are not a portable model.
+        Uri tree = folder("A"); String token = stage(tree); activate(token, files(token)).success();
+        JSObject active = new JSObject().put("semesters/index.json", "{}");
+        JSObject replacement = new JSObject().put("manifest.json", "{}").put("app-settings.json", "{}").put("semesters/index.json", "{}");
+        for (int index = 0; index < BackupArchive.MAX_ENTRIES - 3; index++) {
+            active.put("semesters/" + UUID.randomUUID() + "/subject-settings.json", "{}");
+            replacement.put("semesters/" + UUID.randomUUID() + "/subject-settings.json", "{}");
+        }
+        Call create = new Call(new JSObject().put("connection", token).put("writes", active));
+        plugin.apply(create); create.success();
+        JSONObject original = files(token);
+        assertEquals(BackupArchive.MAX_ENTRIES, original.length());
+        JSObject imported = restoreFiles(tree);
+        assertEquals(original.length(), imported.length());
+        for (java.util.Iterator<String> keys = original.keys(); keys.hasNext();) {
+            String path = keys.next(); assertEquals(original.getString(path), imported.getString(path));
+        }
+        Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri extra = DocumentsContract.createDocument(context.getContentResolver(), root, "application/json", "extra.json");
+        try {
+            java.lang.reflect.InvocationTargetException error = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> restoreFiles(tree));
+            assertTrue(error.getCause().getMessage().contains("too many files"));
+        } finally { DocumentsContract.deleteDocument(context.getContentResolver(), extra); }
+        String prefix = "transactions/" + UUID.randomUUID() + "/";
+        JSObject journal = new JSObject().put(prefix + "plan.json", "{}").put(prefix + "prepared.json", "{}");
+        for (java.util.Iterator<String> keys = original.keys(); keys.hasNext();) {
+            String path = keys.next(); journal.put(prefix + "before/" + path, original.getString(path));
+        }
+        for (java.util.Iterator<String> keys = replacement.keys(); keys.hasNext();) {
+            String path = keys.next(); journal.put(prefix + "after/" + path, replacement.getString(path));
+        }
+        Call stage = new Call(new JSObject().put("connection", token).put("writes", journal));
+        plugin.apply(stage); stage.success();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Call read = new Call(new JSObject().put("connection", token)); plugin.read(read); read.success();
+            assertTrue(read.result.getInt("entries") > BackupArchive.MAX_ENTRIES * 4);
+            assertEquals(BackupArchive.MAX_ENTRIES * 3 + 2, read.result.getJSONObject("files").length());
+        }
+    }
     private void editOnWrite(String onWrite, String target) {
         Bundle args = new Bundle();
         args.putString("authority", AUTHORITY); args.putString("id", run + "/A");

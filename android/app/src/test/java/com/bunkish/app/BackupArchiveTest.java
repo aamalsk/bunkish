@@ -125,6 +125,29 @@ public class BackupArchiveTest {
         assertThrows(IOException.class, () -> BackupArchive.readZip(huge));
     }
 
+    @Test public void readsMaximumFileCountWithDirectoriesAndOptionalWrapper() throws Exception {
+        for (String prefix : new String[] { "", "Bunkish/" }) {
+            Map<String, byte[]> entries = new LinkedHashMap<>();
+            if (!prefix.isEmpty()) entries.put(prefix, new byte[0]);
+            entries.put(prefix + "manifest.json", bytes("{}"));
+            entries.put(prefix + "app-settings.json", bytes("{}"));
+            entries.put(prefix + "semesters/", new byte[0]);
+            entries.put(prefix + "semesters/index.json", bytes("{}"));
+            for (int index = 0; index < BackupArchive.MAX_ENTRIES - 3; index++) {
+                String directory = prefix + "semesters/" + java.util.UUID.randomUUID() + "/";
+                entries.put(directory, new byte[0]);
+                entries.put(directory + "subject-settings.json", bytes("{}"));
+            }
+            assertEquals(BackupArchive.MAX_ENTRIES, BackupArchive.readZip(zip(entries, false)).size());
+        }
+    }
+
+    @Test public void stillBoundsDirectoryOnlyArchives() throws Exception {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        for (int index = 0; index <= BackupArchive.MAX_ENTRIES * 2; index++) entries.put(index + "/", new byte[0]);
+        assertThrows(IOException.class, () -> BackupArchive.readZip(zip(entries, false)));
+    }
+
     @Test public void boundsDepthAndEntryCount() throws Exception {
         File deep = zip(Map.of("a/".repeat(BackupArchive.MAX_DEPTH) + "manifest.json", bytes("{}")), false);
         assertThrows(IOException.class, () -> BackupArchive.readZip(deep));

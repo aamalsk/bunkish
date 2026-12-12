@@ -132,14 +132,15 @@ public class DatasetStoragePlugin extends Plugin {
             useConnection(call);
             documents.clear();
             JSObject files = new JSObject();
-            readChildren(root(), "", files, new int[] { 0, 0 });
-            return new JSObject().put("files", files);
+            int[] budget = new int[] { 0, 0 };
+            readChildren(root(), "", files, budget);
+            return new JSObject().put("files", files).put("entries", budget[1]);
         });
     }
     private void readChildren(Uri parent, String prefix, JSObject files, int[] budget) throws Exception {
         try (Cursor cursor = children(parent)) {
             while (cursor.moveToNext()) {
-                if (++budget[1] > BackupArchive.MAX_ENTRIES * 4) throw new IOException("Too many storage entries.");
+                if (++budget[1] > BackupArchive.MAX_STORAGE_ENTRIES) throw new IOException("Too many storage entries.");
                 String name = cursor.getString(1);
                 if (name == null || name.contains("/")) throw new IOException("Invalid storage file name.");
                 String path = prefix + name;
@@ -154,8 +155,7 @@ public class DatasetStoragePlugin extends Plugin {
                     if (!path.endsWith(".json")) throw new IOException("The folder contains an unsupported file: " + path);
                     byte[] bytes = readBytes(uri);
                     budget[0] += bytes.length;
-                    // A restore journal can temporarily contain both complete datasets.
-                    if (budget[0] > BackupArchive.MAX_TOTAL_BYTES * 4) throw new IOException("Storage folder exceeds the supported size limit.");
+                    if (budget[0] > BackupArchive.MAX_STORAGE_BYTES) throw new IOException("Storage folder exceeds the supported size limit.");
                     files.put(path, textOrCorrupt(bytes));
                 }
             }

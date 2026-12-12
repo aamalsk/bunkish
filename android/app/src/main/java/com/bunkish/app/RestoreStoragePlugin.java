@@ -121,6 +121,7 @@ public class RestoreStoragePlugin extends Plugin {
     private static final class Budget {
         int bytes;
         int entries;
+        int files;
         final Set<String> paths = new HashSet<>();
     }
 
@@ -131,7 +132,7 @@ public class RestoreStoragePlugin extends Plugin {
                 DocumentsContract.Document.COLUMN_MIME_TYPE }, null, null, null)) {
             if (cursor == null) throw new IOException("The selected folder could not be read.");
             while (cursor.moveToNext()) {
-                if (++budget.entries > BackupArchive.MAX_ENTRIES) throw new IOException("The backup contains too many entries.");
+                if (++budget.entries > BackupArchive.MAX_TREE_ENTRIES) throw new IOException("The backup contains too many entries.");
                 String name = cursor.getString(1);
                 // Provider display names must be individual path components.
                 if (name == null || name.contains("/")) throw new IOException("Invalid backup file name.");
@@ -142,6 +143,7 @@ public class RestoreStoragePlugin extends Plugin {
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
                     readChildren(document, path + "/", files, budget);
                 } else {
+                    if (++budget.files > BackupArchive.MAX_ENTRIES) throw new IOException("The backup contains too many files.");
                     if (!path.endsWith(".json")) throw new IOException("The backup contains an unsupported file: " + path);
                     byte[] bytes;
                     try (InputStream input = getContext().getContentResolver().openInputStream(document)) {

@@ -1,4 +1,4 @@
-import { digest, json, parsePortableFiles, validatePortableInventory, contentBytes } from './portable-storage.js';
+import { digest, json, parsePortableFiles, validatePortableInventory, contentBytes, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES } from './portable-storage.js';
 import { newId } from '../timetable/model.js';
 
 const PREFIX = 'transactions/';
@@ -6,6 +6,34 @@ const activeFiles = files => Object.fromEntries(Object.entries(files).filter(([p
 const hash = text => text === null ? null : digest(text);
 const differs = (before, after) => Object.keys({ ...before, ...after }).some(path => before[path] !== after[path]);
 const integrityError = error => Object.assign(new Error(`Dataset integrity check failed. ${error.message} Existing files were preserved. Open Settings to reconnect or use recovery options.`), { code: error.code || 'DATASET_INTEGRITY', integrityFailure: true });
+
+function storageEntries(paths) {
+  const entries = new Set();
+  for (const path of paths) {
+    const parts = path.split('/');
+    for (let i = 1; i <= parts.length; i++) entries.add(parts.slice(0, i).join('/'));
+  }
+  return entries.size;
+}
+function checkTransactionCapacity(before, next, journal, nativeEntries) {
+  // Match BackupArchive's native read limits. Reserve the union of both active
+  // trees plus the entire journal, including markers needed by rollback/cleanup.
+  // This also covers empty old directories retained until a native batch ends.
+  const paths = new Set([...Object.keys(before), ...Object.keys(next), ...Object.keys(journal)]);
+  // Native enumeration also sees pre-existing empty directories.
+  const extraEntries = Math.max(0, (nativeEntries ?? 0) - storageEntries(Object.keys(before)));
+  if (storageEntries(paths) + extraEntries > MAX_FILES * 8 + 8) {
+    throw new Error('The transaction exceeds the supported storage capacity. Existing files were preserved.');
+  }
+  let total = 0;
+  for (const path of paths) {
+    const bytes = Math.max(...[before[path], next[path], journal[path]].map(value => value === undefined ? 0 : contentBytes(value).length));
+    total += bytes;
+    if (bytes > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES * 4 + MAX_FILE_BYTES * 3) {
+      throw new Error('The transaction exceeds the supported storage capacity. Existing files were preserved.');
+    }
+  }
+}
 
 // io.apply must durably write/close/read back every write, and compare checks before mutation.
 // Recovery also requests checks at each native mutation and after the batch;
@@ -57,6 +85,9 @@ export function createFileStorage(io) {
     staged[prefix + 'plan.json'] = plan;
     const seal = json({ sha256: await digest(plan) });
     const outcome = json({ state: 'committed', manifest: await hash(next['manifest.json'] ?? null) });
+    // Rollback's terminal marker is longer than the successful outcome.
+    const recoveryOutcome = json({ state: 'rolledBack', originalValid: false, manifest: await hash(before['manifest.json'] ?? next['manifest.json'] ?? null) });
+    checkTransactionCapacity(before, next, { ...staged, [prefix + 'prepared.json']: seal, [prefix + 'outcome.json']: recoveryOutcome }, io.entryCount);
     blocked = true;
     let activeAttempted = false;
     try {

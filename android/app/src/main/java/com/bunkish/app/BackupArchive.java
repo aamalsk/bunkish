@@ -23,6 +23,12 @@ final class BackupArchive {
     static final int MAX_TOTAL_BYTES = 32 * 1024 * 1024;
     static final int MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
     static final int MAX_ENTRIES = 4096;
+    // A portable tree has at most one semester directory per file, plus a wrapper.
+    static final int MAX_TREE_ENTRIES = MAX_ENTRIES * 2;
+    // Reserve before/after active trees and staged copies, their directories,
+    // transaction parents and all three journal metadata files. Match file-storage.js.
+    static final int MAX_STORAGE_ENTRIES = MAX_ENTRIES * 8 + 8;
+    static final int MAX_STORAGE_BYTES = MAX_TOTAL_BYTES * 4 + MAX_FILE_BYTES * 3;
     static final int MAX_DEPTH = 16;
 
     static void validatePath(String path) throws IOException {
@@ -81,12 +87,13 @@ final class BackupArchive {
             Enumeration<? extends ZipEntry> iterator = zip.entries();
             while (iterator.hasMoreElements()) {
                 ZipEntry entry = iterator.nextElement();
-                if (++entries > MAX_ENTRIES) throw new IOException("The backup contains too many entries.");
+                if (++entries > MAX_TREE_ENTRIES) throw new IOException("The backup contains too many entries.");
                 String name = entry.getName();
                 String path = entry.isDirectory() ? name.substring(0, name.length() - 1) : name;
                 validatePath(path);
                 if (!paths.add(path)) throw new IOException("The ZIP contains duplicate paths.");
                 if (entry.isDirectory()) continue;
+                if (files.size() >= MAX_ENTRIES) throw new IOException("The backup contains too many files.");
                 if (entry.getSize() < 0 || entry.getSize() > MAX_FILE_BYTES) throw new IOException("A backup file is too large or invalid.");
                 byte[] bytes;
                 try (InputStream input = zip.getInputStream(entry)) {
