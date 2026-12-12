@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
@@ -39,6 +40,7 @@ import java.util.concurrent.Executors;
 public class AppUpdaterPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean cancelled;
+    private volatile boolean downloading, backgroundCancelled;
     private volatile HttpURLConnection connection;
     private volatile boolean busy;
     private volatile boolean verified, external;
@@ -63,12 +65,12 @@ public class AppUpdaterPlugin extends Plugin {
         JSObject event = new JSObject(); event.put("status", status);
         notifyListeners("externalResult", event);
     }
-    private void cleanup() {
+    private boolean cleanup() {
         verified = false;
         verifiedVersion = null;
-        if (directory != null) {
-            if (!UpdateDownload.deletePackages(directory)) android.util.Log.w("BunkishUpdater", "Could not remove disposable update files.");
-        }
+        boolean removed = directory == null || UpdateDownload.deletePackages(directory);
+        if (!removed) android.util.Log.w("BunkishUpdater", "Could not remove disposable update files.");
+        return removed;
     }
     private synchronized boolean claim(PluginCall call) {
         if (busy) { call.reject("An update operation is already active."); return false; }
@@ -136,12 +138,34 @@ public class AppUpdaterPlugin extends Plugin {
         JSObject event = new JSObject(); event.put("id", id); event.put("phase", phase); event.put("bytes", bytes); event.put("total", total);
         notifyListeners("downloadProgress", event);
     }
+    private void updateScreenOn() {
+        getActivity().runOnUiThread(() -> {
+            if (downloading && !cancelled) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+    @Override protected void handleOnStop() {
+        // Native fallback if WebView visibility delivery is delayed or suspended.
+        synchronized (this) {
+            if (!downloading || external) return;
+            backgroundCancelled = true;
+            cancelled = true;
+        }
+        updateScreenOn();
+        disconnect();
+    }
     @PluginMethod public void download(PluginCall call) {
-        if (!claim(call)) return;
+        synchronized (this) {
+            if (!claim(call)) return;
+            downloading = true;
+            backgroundCancelled = false;
+        }
+        updateScreenOn();
         worker.execute(() -> {
             boolean success = false;
+            Exception failure = null;
             try {
-                cleanup();
+                if (!cleanup()) throw new IOException("Could not remove the previous update. Try again.");
                 String id = call.getString("id"), digest = call.getString("digest"), version = call.getString("version");
                 Object sizeValue = call.getData().opt("size");
                 Long parsedSize = sizeValue instanceof Number ? ((Number) sizeValue).longValue() : null;
@@ -181,12 +205,21 @@ public class AppUpdaterPlugin extends Plugin {
                 if (!partial.renameTo(apk)) throw new IOException("Could not prepare the downloaded APK.");
                 progress(id, "verifying", expected, expected);
                 verifyPackage(apk, version);
-                if (cancelled) throw new IOException("Download cancelled.");
-                verifiedVersion = version; verified = true; success = true;
+                synchronized (this) {
+                    if (cancelled) throw new IOException("Download cancelled.");
+                    verifiedVersion = version; verified = true; success = true;
+                    downloading = false;
+                }
                 // Retain the operation lock until cancelled or the installer returns.
-                call.resolve();
-            } catch (Exception e) { call.reject(cancelled ? "Download cancelled." : e.getMessage(), e); }
-            finally { disconnect(); if (!success) { cleanup(); release(); } }
+            } catch (Exception e) { failure = e; }
+            finally {
+                disconnect();
+                downloading = false;
+                updateScreenOn();
+                if (!success) { cleanup(); release(); }
+            }
+            if (success) call.resolve();
+            else call.reject(cancelled ? "Download cancelled." : failure.getMessage(), backgroundCancelled ? "DOWNLOAD_BACKGROUNDED" : null, failure);
         });
     }
     private void verifyPackage(File file, String expectedVersion) throws Exception {
@@ -213,8 +246,13 @@ public class AppUpdaterPlugin extends Plugin {
             if (external) { call.reject("Wait for Android's update screen to return."); return; }
             cancelled = true;
         }
+        updateScreenOn();
         disconnect();
-        worker.execute(() -> { cleanup(); release(); call.resolve(); });
+        worker.execute(() -> {
+            boolean removed = cleanup(); release();
+            if (removed) call.resolve();
+            else call.reject("Could not remove temporary update files. Download the update again to retry cleanup.");
+        });
     }
     private boolean canInstall() {
         return Build.VERSION.SDK_INT >= 26 ? getContext().getPackageManager().canRequestPackageInstalls()
@@ -276,7 +314,10 @@ public class AppUpdaterPlugin extends Plugin {
     }
     @Override protected void handleOnDestroy() {
         // Keep a file handed to Android intact until its activity returns or a fresh process starts.
-        if (!external) { cancelled = true; disconnect(); worker.execute(this::cleanup); }
+        cancelled = true;
+        downloading = false;
+        updateScreenOn();
+        if (!external) { disconnect(); worker.execute(this::cleanup); }
         worker.shutdown();
     }
 }

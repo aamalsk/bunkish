@@ -171,7 +171,10 @@ test('backgrounding a download cancels it and late callbacks cannot install', as
   const download = deferred(); const f = fixture({ download() { return download.promise; } });
   await f.updater.check(true); const running = f.updater.download();
   f.updater.background(); await tick(); assert.ok(f.calls.includes('cancel'));
-  download.resolve(); await running; assert.ok(!f.calls.includes('install')); assert.equal(f.updater.state.visible, false);
+  download.resolve(); await running; assert.ok(!f.calls.includes('install')); assert.equal(f.updater.state.visible, true);
+  assert.match(f.updater.state.message, /Download cancelled.*Bunkish.*beginning/);
+  f.updater.foreground(); await tick();
+  assert.equal(f.updater.state.mode, 'result');
   f.updater.destroy();
 });
 
@@ -200,4 +203,49 @@ test('manual up-to-date result includes installed version and automatic disablin
   const request = deferred(); const g = fixture({ fetchLatest() { return request.promise; } });
   const checking = g.updater.check(); await tick(); await g.updater.toggle(); request.resolve(response()); await checking;
   assert.equal(g.updater.state.visible, false); g.updater.wake(); assert.equal(g.updater.state.visible, false); g.updater.destroy();
+});
+
+
+test('background cancellation waits for cleanup, survives a quick return and restarts at zero', async () => {
+  const first = deferred(), cleanup = deferred(), second = deferred();
+  let attempts = 0;
+  const f = fixture({ download(options) { f.calls.push(['download', options]); return ++attempts === 1 ? first.promise : second.promise; },
+    cancel() { f.calls.push('cancel'); return cleanup.promise; } });
+  await f.updater.check(true); const running = f.updater.download();
+  const id = f.calls.find(c => Array.isArray(c))[1].id;
+  f.emit({ id, bytes: 200 }); f.updater.background(); f.updater.foreground();
+  assert.equal(f.updater.state.mode, 'cancelling');
+  await f.updater.download(); assert.equal(attempts, 1);
+  cleanup.resolve(); await tick();
+  assert.equal(f.updater.state.mode, 'result'); assert.equal(f.updater.state.visible, true);
+  assert.match(f.updater.state.message, /Download cancelled/);
+  first.resolve(); await running; assert.ok(!f.calls.includes('install'));
+  await f.updater.dismiss(); await f.updater.check(true);
+  const retry = f.updater.download(); assert.equal(f.updater.state.bytes, 0);
+  f.emit({ id, bytes: 300 }); assert.equal(f.updater.state.bytes, 0);
+  assert.equal(attempts, 2); second.resolve(); await retry; f.updater.destroy();
+});
+
+test('native background cancellation reports a result even before visibility delivery', async () => {
+  const f = fixture({ async download() { throw Object.assign(new Error('Download cancelled.'), { code: 'DOWNLOAD_BACKGROUNDED' }); } });
+  await f.updater.check(true); await f.updater.download(); f.updater.foreground(); await tick();
+  assert.equal(f.updater.state.mode, 'result'); assert.equal(f.updater.state.visible, true);
+  assert.match(f.updater.state.message, /Download cancelled/); assert.ok(!f.calls.includes('install')); f.updater.destroy();
+});
+
+test('backgrounding verification cancels, but permission settings and installer retain the APK', async () => {
+  const download = deferred(); const f = fixture({ download(options) { f.calls.push(['download', options]); return download.promise; } });
+  await f.updater.check(true); const running = f.updater.download();
+  f.emit({ id: f.calls.find(c => Array.isArray(c))[1].id, phase: 'verifying', bytes: release().assets[1].size });
+  assert.equal(f.updater.state.mode, 'verifying'); f.updater.background(); await tick();
+  download.resolve(); await running; assert.ok(f.calls.includes('cancel')); assert.ok(!f.calls.includes('install')); f.updater.destroy();
+  const permission = deferred(), install = deferred();
+  const g = fixture({ async installationPermission() { return { allowed: false }; },
+    openInstallationSettings() { return permission.promise; }, install() { return install.promise; } });
+  await g.updater.check(true); await g.updater.download();
+  const opening = g.updater.openPermission(); g.updater.background(); g.updater.foreground(); await tick();
+  assert.equal(g.updater.state.mode, 'permission-settings'); assert.ok(!g.calls.includes('cancel'));
+  permission.resolve({ allowed: true }); await tick();
+  assert.equal(g.updater.state.mode, 'installing'); g.updater.background(); g.updater.foreground(); await tick();
+  assert.ok(!g.calls.includes('cancel')); install.resolve({ status: 'cancelled' }); await opening; g.updater.destroy();
 });

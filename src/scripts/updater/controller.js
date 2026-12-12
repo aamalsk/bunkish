@@ -4,6 +4,7 @@ export function createUpdater({ plugin, preferences, canPresent = () => true, pr
   now = () => Date.now(), onChange = () => {}, onBackStateChange = () => {} }) {
   let state = { mode: 'idle', visible: false, version: '', release: null, bytes: 0, message: '' };
   let destroyed = false, checking = false, saving = false, operation = 0, listener, externalListener, restoredExternal = false, externalFinished = false, lastCheck = 0, pending = false;
+  const backgroundMessage = 'Download cancelled because Bunkish went into the background. Keep Bunkish open and download the update again from the beginning.';
   const activeModes = ['downloading', 'verifying', 'preparing', 'permission', 'permission-settings', 'installing', 'cancelling'];
   const update = patch => {
     if (destroyed) return;
@@ -93,7 +94,9 @@ export function createUpdater({ plugin, preferences, canPresent = () => true, pr
     if (destroyed || id !== operation) return;
     await plugin.cancel().catch(() => {});
     if (destroyed || id !== operation) return;
-    update({ mode: 'error', errorTitle: 'Unable to update', message: error.message || 'The update failed. Download it again to retry.' });
+    update(error.code === 'DOWNLOAD_BACKGROUNDED'
+      ? { mode: 'result', visible: true, bytes: 0, message: backgroundMessage }
+      : { mode: 'error', errorTitle: 'Unable to update', message: error.message || 'The update failed. Download it again to retry.' });
   }
   async function download() {
     if (state.mode !== 'available' || !state.release || destroyed) return;
@@ -117,7 +120,7 @@ export function createUpdater({ plugin, preferences, canPresent = () => true, pr
       else update({ mode: 'result', message: 'Update cancelled. Installation permission was not granted.' });
     } catch (error) { await fail(error, id); }
   }
-  async function dismiss() {
+  async function dismiss(background = false) {
     if (destroyed || ['preparing', 'installing', 'permission-settings', 'cancelling'].includes(state.mode)) return;
     pending = false;
     if (active()) {
@@ -128,7 +131,8 @@ export function createUpdater({ plugin, preferences, canPresent = () => true, pr
       if (destroyed || id !== operation) return;
     }
     // Closing a manual check does not abort the HTTP request or allow a duplicate.
-    update({ visible: false, mode: checking ? 'checking' : 'idle' });
+    update(background ? { visible: true, mode: 'result', bytes: 0, message: backgroundMessage }
+      : { visible: false, mode: checking ? 'checking' : 'idle' });
   }
   return {
     ready, check, toggle, download, openPermission, dismiss,
@@ -136,7 +140,7 @@ export function createUpdater({ plugin, preferences, canPresent = () => true, pr
     get saving() { return saving; }, get active() { return active(); },
     wake() { present(); },
     foreground() { present(); void check(false); },
-    background() { if (['downloading', 'verifying'].includes(state.mode)) void dismiss(); },
+    background() { if (['downloading', 'verifying'].includes(state.mode)) void dismiss(true); },
     handleBack() { if (!state.visible) return false; void dismiss(); return true; },
     destroy() {
       destroyed = true; operation++; pending = false;

@@ -45,6 +45,37 @@ public class UpdateDownloadTest {
         try { UpdateDownload.copy(new ByteArrayInputStream(data), full, 5, digest, () -> false, n -> {}); fail(); }
         catch (IOException expected) { assertEquals("No space", expected.getMessage()); }
     }
+    @Test public void cancellationStopsBeforeAnotherReadAndRetryTruncatesPartialBytes() throws Exception {
+        File partial = File.createTempFile("bunkish-retry", ".apk.part");
+        boolean[] cancelled = { false };
+        int[] reads = { 0 };
+        InputStream input = new ByteArrayInputStream(data) {
+            @Override public synchronized int read(byte[] buffer, int offset, int length) {
+                reads[0]++;
+                return super.read(buffer, offset, Math.min(length, 2));
+            }
+        };
+        try {
+            try (FileOutputStream out = new FileOutputStream(partial)) {
+                try {
+                    UpdateDownload.copy(input, out, data.length, digest, () -> cancelled[0], n -> cancelled[0] = true);
+                    fail("Expected cancellation");
+                } catch (IOException expected) { assertEquals("Download cancelled.", expected.getMessage()); }
+            }
+            assertEquals(1, reads[0]); assertEquals(2, partial.length());
+            try (FileOutputStream out = new FileOutputStream(partial)) {
+                UpdateDownload.copy(new ByteArrayInputStream(data), out, data.length, digest, () -> false, n -> {});
+            }
+            assertArrayEquals(data, java.nio.file.Files.readAllBytes(partial.toPath()));
+            InputStream unreadable = new InputStream() {
+                @Override public int read() { fail("An already cancelled download must not read"); return -1; }
+            };
+            try {
+                UpdateDownload.copy(unreadable, new ByteArrayOutputStream(), data.length, digest, () -> true, n -> {});
+                fail("Expected cancellation");
+            } catch (IOException expected) { assertEquals("Download cancelled.", expected.getMessage()); }
+        } finally { partial.delete(); }
+    }
     @Test public void restrictsInitialAddressAndRedirectsToHttpsGitHubHosts() throws Exception {
         UpdateDownload.validateUrl(new URL("https://github.com/aamalsk/bunkish/releases/download/v0.1.1/Bunkish.apk"), true);
         UpdateDownload.validateUrl(new URL("https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=test"), false);

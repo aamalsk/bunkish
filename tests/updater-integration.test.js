@@ -66,6 +66,7 @@ test('back during download cancels and ignores late progress', async t => {
   } });
   await until(() => f.app.updater.state.visible);
   await f.click('[data-update-action="download"]');
+  assert.match(f.root.querySelector('.updater-download-notice').textContent, /Keep Bunkish open until the download finishes\. Leaving the app will cancel the download\./);
   assert.match(f.root.querySelector('[data-percent]').textContent, /50%/);
   assert.equal(Number(f.root.querySelector('progress').value || f.root.querySelector('progress').attributes.value), 50);
   f.back(); await until(() => !f.app.updater.state.visible); assert.equal(f.cleanup, 1);
@@ -109,4 +110,18 @@ test('native updater initialization failure leaves attendance and settings usabl
   assert.ok(app); await tick(); assert.equal(app.updater.state.mode, 'error');
   await dom.click('[data-view="settings"]'); await dom.click('[data-settings-action="check-updates"]');
   assert.match(dom.root.querySelector('.updater-dialog').textContent, /Updater unavailable/);
+});
+
+
+test('returning after background cancellation shows the reason in the updater dialog', async t => {
+  let finish; const result = new Promise(resolve => { finish = resolve; });
+  const f = await boot(t, { download() { return result; } });
+  await until(() => f.app.updater.state.visible); await f.click('[data-update-action="download"]');
+  f.root.hidden = true; await f.root.emit('visibilitychange');
+  await until(() => f.app.updater.state.mode === 'result');
+  f.root.hidden = false; await f.root.emit('visibilitychange');
+  assert.equal(f.root.querySelector('.updater-dialog').open, true);
+  assert.match(f.root.querySelector('.updater-dialog').textContent, /Download cancelled because Bunkish went into the background/);
+  assert.equal(f.cleanup, 1); finish(); await tick();
+  assert.equal(f.app.updater.state.mode, 'result');
 });

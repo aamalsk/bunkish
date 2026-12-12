@@ -176,3 +176,22 @@
 .updater-secondary { justify-content: center; min-height: 46px; border: 0; }
 .updater-dialog progress { width: 100%; height: 12px; accent-color: var(--green); }
 .updater-dialog button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+.updater-download-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.updater-download-notice svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}

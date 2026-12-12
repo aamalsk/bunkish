@@ -38,7 +38,10 @@ final class UpdateDownload {
         byte[] buffer = new byte[32768];
         long count = 0;
         int read;
-        while ((read = input.read(buffer)) != -1) {
+        while (true) {
+            if (cancelled.getAsBoolean()) throw new IOException("Download cancelled.");
+            read = input.read(buffer);
+            if (read == -1) break;
             if (cancelled.getAsBoolean()) throw new IOException("Download cancelled.");
             count += read;
             if (count > expected) throw new IOException("APK size does not match the release.");
