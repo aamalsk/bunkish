@@ -12,10 +12,17 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   let message = '';
   let pendingRestore = null;
 
+  function renderRecovery() {
+    const recoveries = getRecoveryChanges();
+    if (recoveries.length) content.innerHTML += `<p class="settings-message" role="status">Unsaved changes are kept only while Bunkish stays open. Save a recovery backup before closing the app. Reopen the original folder to retry unchanged data; conflicting changes are kept separate.</p>${recoveries.map(item => `<button class="settings-row" data-settings-action="save-recovery" data-id="${item.id}">Save unsaved changes: ${escapeHtml(item.name)}</button>`).join('')}`;
+  }
+
   function render() {
     if (semesters.connectionUncertain || semesters.connectionUnavailable) {
       content.innerHTML = '<h2>Confirm your data folder</h2><p role="alert">The active folder connection could not be confirmed. Attendance recommendations and dataset operations are paused. Open or reconnect a folder to continue.</p><button class="settings-row" data-settings-action="open-folder">Open data folder</button><button class="settings-row" data-settings-action="storage">Reconnect or select storage folder</button>';
       if (semesters.integrityProblem) content.querySelector('[role="alert"]').textContent = semesters.integrityProblem;
+      if (message) content.innerHTML += `<p class="settings-message" role="status">${escapeHtml(message)}</p>`;
+      renderRecovery();
       content.querySelectorAll('button').forEach(button => { button.disabled = busy; });
       return;
     }
@@ -47,8 +54,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       ${!semesters.configured ? '<p class="settings-message" role="status">Explore Bunkish freely. Add a timetable to select a storage folder before managing semesters, backups or saved preferences.</p>' : ''}
       ${semesters.warning ? `<p class="settings-message" role="status">${escapeHtml(semesters.warning)}</p>` : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
-    const recoveries = getRecoveryChanges();
-    if (recoveries.length) content.innerHTML += `<p class="settings-message" role="status">Unsaved changes are kept only while Bunkish stays open. Save a recovery backup before closing the app. Reopen the original folder to retry unchanged data; conflicting changes are kept separate.</p>${recoveries.map(item => `<button class="settings-row" data-settings-action="save-recovery" data-id="${item.id}">Save unsaved changes: ${escapeHtml(item.name)}</button>`).join('')}`;
+    renderRecovery();
     content.querySelectorAll('button').forEach(button => {
       const needsStorage = ['add', 'options', 'switch', 'backup', 'restore'].includes(button.dataset.settingsAction);
       button.disabled = busy || (!semesters.configured && needsStorage);

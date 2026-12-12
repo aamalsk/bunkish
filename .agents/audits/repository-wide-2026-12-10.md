@@ -124,17 +124,22 @@
   - **Verification:** See the BUG-006 resolution pass below. Both history collections reject malformed start/end values and shapes without mutating input; checksummed time-array imports cannot reach restore replacement. Valid retired subjects, all supported icons, ordinary/legacy datasets and midnight/end-of-day string times remain compatible; boundary histories round-trip byte-for-byte, render, finish pending capture and calculate correctly.
   - **Related / remaining:** All previously resolved regressions, including BUG-003, pass. BUG-009's separate date iteration issue remains next in scope; no other finding is closed. Malformed data is rejected, not silently repaired/reset. No physical Android/WebView/SAF verification.
 
-## [ ] BUG-007 — Integrity failure hides the export controls for retained unsaved changes
+## [x] BUG-007 — Integrity failure hides the export controls for retained unsaved changes
 
 - **Classification:** ATTENDANCE_RELIABILITY
 - **Severity:** MEDIUM
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/settings/controller.js:15,50`; `src/scripts/app.js:87,214`.
 - **Issue:** Integrity handling retains dirty changes in memory, but blocked-connection Settings returns before rendering recovery entries and their export buttons. The user cannot export those retained edits until a folder can be successfully opened, and is not shown the warning that closing the app loses them. Confirmed-but-unavailable connections already have a storage recovery-backup API.
 - **Reproduction:** P03 creates a dirty draft, changes the synthetic persisted timetable to cause an integrity failure, then opens Settings: one retained recovery exists, but zero `save-recovery` controls are offered.
 - **Suggested fix:** Show retained changes and their lifetime warning even in blocked Settings; expose export whenever its connection prerequisites are met, with explicit errors otherwise.
+
+- **Attempt 1 — 2026-12-12:** Started at `a6c682d`, clean. Confirmed blocked Settings returned before recovery controls and operation messages. Extracted the existing recovery markup into `renderRecovery()` and used it in both branches, also showing export results/errors in blocked Settings. No storage protocol, schemas or connection guards changed.
+  - **Verification:** `node --test --test-isolation=none --test-name-pattern='blocked Settings exports|uncertain native activation' tests/app-storage-integration.test.js` — **2 failed before production edits; 2 passed after**. Cancelled/unverified exports retain identical edits; verified export parses with identical semester data, removes only the exported entry and leaves both folders unchanged. Uncertain connections show the lifetime warning but reject export explicitly without native backup calls or dropping changes.
+  - **Full checks:** `npm test` — **25 file-level passes**; `node --test --test-isolation=none` — **278 passed, 0 failed**; `npm run build -- --outDir /tmp/bunkish-bug007-build` and `git diff --check` passed. Production/test diff reviewed; all previously resolved regressions remain passing. BUG-010/BUG-011 remain pending.
+  - **Limitations:** Production app/controllers/storage through DOM and Android bridge doubles; no physical Android/WebView/SAF or rendered layout verification. Existing dataset compatibility and Android storage architecture retained; no README changes or push.
 
 ## [x] BUG-008 — A healthy foreground check discards unfinished timetable form input
 

@@ -632,6 +632,13 @@ test('uncertain native activation hides old attendance, recommendations and data
   assert.doesNotMatch(html, /safe-badge|class-row|percentage|can bunk/i);
   await click(settings);
   assert.doesNotMatch(root.querySelector('[data-settings-content]').innerHTML, /data-settings-action="(?:backup|restore|semesters)"/);
+  assert.match(root.querySelector('[data-settings-content]').textContent, /only while Bunkish stays open/);
+  const retained = structuredClone(app.recoveryChanges());
+  const backupCount = disk.backups.length;
+  await click('[data-settings-action="save-recovery"]');
+  assert.match(root.querySelector('[data-settings-content]').textContent, /Confirm a data folder/);
+  assert.deepEqual(app.recoveryChanges(), retained);
+  assert.equal(disk.backups.length, backupCount);
   delete disk.hooks.afterAccept;
   await click('[data-settings-action="open-folder"]');
   assert.equal(app.semesters.connectionUncertain, false);
@@ -965,4 +972,42 @@ test('failed lifecycle writes keep the date editor open and preserve the authori
   assert.deepEqual(app.semesters.read(), before);
   assert.deepEqual(disk.folders.A, files);
   delete disk.hooks.apply;
+});
+
+
+test('blocked Settings exports retained edits without reopening a damaged folder', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 7, 8) });
+  const { app, disk, click, root } = await boot(t);
+  await click('[data-view="timetable"]');
+  await click('[data-action="edit-timetable"]');
+  disk.hooks.apply = () => { throw new Error('Unavailable'); };
+  await assert.rejects(app.timetable.flushDraft());
+  const id = app.semesters.read().activeId;
+  disk.folders.A[`semesters/${id}/timetable.json`] += ' ';
+  await root.emit('visibilitychange');
+  await click(settings);
+  assert.equal(app.semesters.connectionUnavailable, true);
+  const retained = structuredClone(app.recoveryChanges());
+  assert.equal(retained.length, 1);
+  const before = structuredClone(disk.folders);
+  const content = root.querySelector('[data-settings-content]');
+  assert.match(content.textContent, /only while Bunkish stays open/);
+  assert.ok(content.querySelector('[data-settings-action="save-recovery"]'));
+  disk.backupResult = { cancelled: true };
+  await click('[data-settings-action="save-recovery"]');
+  assert.match(content.textContent, /Recovery backup cancelled/);
+  assert.deepEqual(app.recoveryChanges(), retained);
+  disk.backupResult = { verified: false };
+  await click('[data-settings-action="save-recovery"]');
+  assert.match(content.textContent, /could not be verified/);
+  assert.deepEqual(app.recoveryChanges(), retained);
+  delete disk.backupResult;
+  await click('[data-settings-action="save-recovery"]');
+  assert.match(content.textContent, /Recovery backup saved and verified/);
+  assert.equal(app.recoveryChanges().length, 0);
+  assert.equal(content.querySelector('[data-settings-action="save-recovery"]'), null);
+  const exported = await parsePortableFiles(disk.backups.at(-1).files);
+  assert.deepEqual(exported.semesters, retained[0].data.semesters);
+  assert.deepEqual(disk.folders, before);
+  assert.equal(app.semesters.connectionUnavailable, true);
 });
