@@ -190,17 +190,21 @@
   - **Full checks:** `npm test` — **25 file-level passes**. Initial `node --test --test-isolation=none` — **279 passed, 2 failures** (BUG-001 rename polling timeout plus parent), while running alongside `npm test`. Focused BUG-001 rerun (`node --test --test-isolation=none --test-name-pattern='foreground validation retains timetable commits' tests/app-storage-integration.test.js`) — **4 passed**; standalone full rerun — **281 passed, 0 failed**. `npm run build -- --outDir /tmp/bunkish-bug010-build` and `git diff --check` passed; final diff reviewed. No changes to the prior regression or its polling helper.
   - **Limitations:** Controller and Back coordinator execute with a native plugin double; actual Android Back gestures/exit and WebView lifecycle remain unverified. One transient polling timeout remains a test reliability limitation; its cause is not established. All prior fixes pass the final full run; BUG-011 remains pending. Dataset format and compatibility unchanged; no push.
 
-## [ ] BUG-011 — Attendance navigation label contains a spelling error
+## [x] BUG-011 — Attendance navigation label contains a spelling error
 
 - **Classification:** OTHER
 - **Severity:** LOW
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed (static markup)
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/components/navigation.html:9`.
 - **Issue:** The primary tab displays and exposes the accessible text “Attendancee Preview.”
 - **Reproduction:** Read the navigation fragment or load any app screen; the extra `e` is literal shared markup.
 - **Suggested fix:** Change the label to “Attendance Preview.”
+
+- **Attempt 1 — 2026-12-12:** Started at `72607e1`, clean. Verified the literal extra `e` in `src/components/navigation.html` before editing; changed only `Attendancee` to `Attendance`, keeping the existing line break, button attributes and navigation behavior. No permanent regression added for a static copy correction.
+  - **Verification:** A `node --input-type=module` probe read the production navigation fragment, parsed it using `appDom()`'s existing `root.createElement()` helper and asserted the attendance button text matches `/Attendance\s*Preview/`, contains no `Attendancee`, and still controls `attendance-view` — passed. The first probe queried the unmounted app skeleton and failed with a null button; corrected to explicitly load the fragment before querying. `npm test` — **25 file-level passes**; `node --test --test-isolation=none` — **281 passed, 0 failed**; `npm run build -- --outDir /tmp/bunkish-bug011-build` and `git diff --check` passed. Final one-line production diff reviewed; all prior bug regressions remain passing.
+  - **Limitations:** Static/DOM-double label verification; no rendered 444 × 985 layout, physical Android/WebView or accessibility-service execution. Existing report-level Android/SAF/APK limitations remain. All BUG-001–BUG-011 statuses are now RESOLVED; earlier fixes and dataset compatibility checks pass without schema, dependency or architecture changes. No README changes or push.
 
 ## Resolution pass — 2026-12-12 — BUG-002
 
