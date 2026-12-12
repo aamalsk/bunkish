@@ -124,17 +124,21 @@
 - **Reproduction:** P03 creates a dirty draft, changes the synthetic persisted timetable to cause an integrity failure, then opens Settings: one retained recovery exists, but zero `save-recovery` controls are offered.
 - **Suggested fix:** Show retained changes and their lifetime warning even in blocked Settings; expose export whenever its connection prerequisites are met, with explicit errors otherwise.
 
-## [ ] BUG-008 — A healthy foreground check discards unfinished timetable form input
+## [x] BUG-008 — A healthy foreground check discards unfinished timetable form input
 
 - **Classification:** OTHER
 - **Severity:** MEDIUM
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/app.js:262`; `src/scripts/timetable/controller.js:110,345`.
 - **Issue:** Returning to the app invokes `pause()`, which closes the subject/class dialog. Its unsubmitted field values exist only in the form and are not part of draft autosave. Reopening rebuilds the form from model state, losing edits even when validation succeeds and storage is unchanged.
 - **Reproduction:** P08 types a new subject name without submitting, triggers a healthy foreground check, and reopens the editor. The dialog was closed and the original name replaces the typed value.
 - **Suggested fix:** Preserve form state and restore the dialog after successful validation, or retain its input separately before pausing.
+
+- **Attempt 1 — 2026-12-12:** Started at `1375e53` after verified BUG-001, clean. Confirmed that pause closed the dialog without restoring it, and subsequent explicit reopening rebuilt the form from old model values. Before production edits, five permanent integration cases reproduced the interruption for edited/new subjects, edited/new classes and copy-day selections. `src/scripts/timetable/controller.js` now remembers whether pause closed a dialog and restores that same DOM on resume, preserving unsubmitted values without submitting/autosaving them. A destroyed controller cannot resume. Changes remain with regressions in `tests/app-storage-integration.test.js`.
+  - **Verification:** See the BUG-008 resolution pass below. Two background/foreground cycles retain the same form and typed/select/checkbox values, ignore submissions during validation, leave storage unchanged and allow subsequent explicit submission. Integrity failure, navigation away and destruction leave the dialog closed; submitted forms do not reopen on later resume.
+  - **Related / remaining:** BUG-001's save/foreground interleavings and BUG-002/BUG-005 attendance regressions remain passing. Unselected findings remain unchanged. Unsubmitted form input stays in memory; persistence across process death, intentional dismissal or dataset/controller replacement is outside this healthy-foreground fix. Physical WebView dialog/keyboard/focus behavior remains unverified.
 
 ## [ ] BUG-009 — Accepted early calendar years break tracking-date iteration
 
@@ -201,3 +205,13 @@
   - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **232 passed, 0 failed**, including BUG-002 and BUG-005 regressions, integrity failures and existing transaction/recovery checks.
   - `npm run build -- --outDir /tmp/bunkish-bug001-build` and `git diff --check` — passed.
 - **Limitations:** Deterministic clock and held-write interleavings execute production app/controllers/storage through DOM/Android bridge doubles. No physical Android/WebView/SAF execution; native code and storage architecture unchanged. Historical audit probes still assert old defects and are not acceptance tests.
+
+## Resolution pass — 2026-12-12 — BUG-008
+
+- **Revision / working tree:** Started at `1375e53`, clean; code, regressions and report committed together, after BUG-001.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='unfinished timetable dialogs|paused timetable dialogs' tests/app-storage-integration.test.js` — before production edits, **5 failing form cases** (runner reports 6 failures including their parent), while the 3 defensive cases and their parent passed; afterward **10 passed, 0 failed**.
+  - `node --test --test-isolation=none tests/app-storage-integration.test.js tests/timetable-controller.test.js tests/attendance-controller.test.js tests/attendance-history.test.js tests/back-navigation.test.js tests/render-regressions.test.js` — **92 passed, 0 failed**.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **242 passed, 0 failed**, including BUG-001, BUG-002 and BUG-005 regression coverage.
+  - `npm run build -- --outDir /tmp/bunkish-bug008-build` and `git diff --check` — passed; final production/test diff reviewed.
+- **Limitations:** Production app/controller/storage paths tested with DOM and Android bridge doubles; no physical Android/WebView/SAF, keyboard or rendered-layout testing. No native, dependency, schema or backend changes; no push.

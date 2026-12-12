@@ -22,6 +22,7 @@ export function setupTimetable(
 
   let draftStatus = { dirty: false, saving: false, error: null };
   let suspended = false;
+  let pausedDialog = false;
   let destroyed = false;
   let preparingSetup = false;
   let busyTask = Promise.resolve();
@@ -342,14 +343,30 @@ export function setupTimetable(
       return clone({ data: state.data, stage: ['subjects', 'schedule', 'review'].includes(state.stage) ? state.stage : 'subjects', day: state.day,
         initializedSchedule: state.initializedSchedule, baseSavedAt: state.baseSavedAt });
     },
-    pause() { suspended = true; if (dialog.open) dialog.close(); },
+    pause() {
+      suspended = true;
+      if (dialog.open) {
+        // Keep the existing form DOM so unsubmitted fields survive validation.
+        pausedDialog = true;
+        dialog.close();
+      }
+    },
     async suspend({ preserveOnFailure = false } = {}) {
       suspended = true;
       if (state.busy && !preparingSetup) await busyTask.catch(() => {});
       try { await autosave.flush(); }
       catch (error) { if (!preserveOnFailure) throw error; }
     },
-    resume() { suspended = false; render(); },
+    resume() {
+      if (destroyed) return;
+      suspended = false;
+      render();
+      if (pausedDialog && state.active === 'timetable') {
+        dialog.showModal();
+        onBackStateChange();
+      }
+      pausedDialog = false;
+    },
     destroy() { destroyed = true; suspended = true; autosave.dispose(); if (dialog.open) dialog.close(); },
     handleBack() {
       if (suspended || destroyed) return false;

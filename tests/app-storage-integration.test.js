@@ -172,6 +172,108 @@ test('foreground validation retains timetable commits and their reconciled atten
   }
 });
 
+test('healthy foreground validation preserves unfinished timetable dialogs and their field values', async t => {
+  for (const action of ['edit-subject', 'add-subject', 'edit-class', 'add-class', 'copy-day']) {
+    await t.test(action, async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 7, 8) });
+      const { app, disk, root, click } = await boot(t);
+      await click('[data-view="timetable"]');
+      await click('[data-action="edit-timetable"]');
+      if (action.includes('subject')) {
+        await click('[data-action="menu"]');
+        await click('[data-modal-action="subjects"]');
+      }
+      await click(`[data-action="${action}"]`);
+      const dialog = root.querySelector('[data-timetable-dialog]');
+      const form = dialog.querySelector('form');
+      const values = action.includes('subject') ? { name: 'Unsubmitted subject', icon: 'database' }
+        : action.includes('class') ? { subjectId: 'subject-1', start: '15:00', end: '16:00' } : {};
+      for (const [name, value] of Object.entries(values)) form.querySelector(`[name="${name}"]`).value = value;
+      if (action === 'copy-day') form.querySelector('[value="Tuesday"]').checked = true;
+      await app.timetable.flushDraft();
+      const before = structuredClone(disk.folders.A);
+      for (let cycle = 0; cycle < 2; cycle++) {
+        root.hidden = true;
+        await root.emit('visibilitychange');
+        let release;
+        disk.hooks.read = () => new Promise(resolve => { release = resolve; });
+        root.hidden = false;
+        const foreground = root.emit('visibilitychange');
+        await until(() => release);
+        assert.equal(dialog.open, false, 'Editing stays blocked during validation');
+        await form.emit('submit');
+        assert.deepEqual(disk.folders.A, before, 'Unsubmitted fields cannot save during validation');
+        await root.emit('visibilitychange');
+        delete disk.hooks.read;
+        release();
+        await foreground;
+        assert.equal(dialog.open, true, 'Healthy validation restores the unfinished dialog');
+        assert.equal(dialog.querySelector('form'), form, 'Keep the form DOM rather than rebuilding model values');
+        for (const [name, value] of Object.entries(values)) assert.equal(form.querySelector(`[name="${name}"]`).value, value);
+        if (action === 'copy-day') assert.equal(form.querySelector('[value="Tuesday"]').checked, true);
+        assert.deepEqual(disk.folders.A, before, 'Healthy validation does not submit or rewrite input');
+      }
+      await form.emit('submit');
+      await app.timetable.flushDraft();
+      assert.equal(dialog.open, false);
+      const draft = app.semesters.stores(app.semesters.read().activeId).timetable.readDraft();
+      if (action.includes('subject')) assert.ok(draft.data.subjects.some(subject => subject.name === values.name && subject.icon === values.icon));
+      else if (action.includes('class')) assert.ok(draft.data.days.Monday.some(entry => entry.start === values.start && entry.end === values.end));
+      else assert.equal(draft.data.days.Tuesday.length, draft.data.days.Monday.length);
+      assert.equal(app.timetable.handleBack(), true, 'Back returns from the workflow after submission');
+      app.timetable.resume();
+      assert.equal(dialog.open, false, 'A later resume must not reopen a submitted dialog');
+    });
+  }
+});
+
+test('paused timetable dialogs stay closed on integrity failure, navigation away or destruction', async t => {
+  for (const outcome of ['integrity failure', 'navigation away', 'destruction']) {
+    await t.test(outcome, async t => {
+      const { app, disk, root, click } = await boot(t);
+      await click('[data-view="timetable"]');
+      await click('[data-action="edit-timetable"]');
+      await click('[data-action="menu"]');
+      await click('[data-modal-action="subjects"]');
+      await click('[data-action="edit-subject"]');
+      const dialog = root.querySelector('[data-timetable-dialog]');
+      dialog.querySelector('[name="name"]').value = 'Keep unsubmitted';
+      await app.timetable.flushDraft();
+      if (outcome === 'integrity failure') {
+        const id = app.semesters.read().activeId;
+        disk.folders.A[`semesters/${id}/timetable.json`] += ' ';
+      }
+      const before = structuredClone(disk.folders.A);
+      let release;
+      disk.hooks.read = () => new Promise(resolve => { release = resolve; });
+      const foreground = root.emit('visibilitychange');
+      await until(() => release);
+      assert.equal(dialog.open, false);
+      if (outcome === 'navigation away') await click(settings);
+      if (outcome === 'destruction') app.destroy();
+      delete disk.hooks.read;
+      release();
+      await foreground;
+      assert.equal(dialog.open, false);
+      assert.deepEqual(disk.folders.A, before);
+      if (outcome === 'integrity failure') {
+        assert.equal(app.semesters.connectionUnavailable, true);
+        await dialog.querySelector('form').emit('submit');
+        assert.deepEqual(disk.folders.A, before, 'Blocked forms cannot mutate corrupt storage');
+      }
+      if (outcome === 'navigation away') {
+        await click('[data-view="timetable"]');
+        app.timetable.resume();
+        assert.equal(dialog.open, false, 'Navigation intentionally dismisses the dialog');
+      }
+      if (outcome === 'destruction') {
+        app.timetable.resume();
+        assert.equal(dialog.open, false, 'Destroyed controllers cannot restore dialogs');
+      }
+    });
+  }
+});
+
 test('foreground detects missing, unexpected and valid externally revised datasets without adopting stale caches', async t => {
   for (const mutation of ['missing', 'unexpected', 'valid revision', 'attendance checksum']) {
     await t.test(mutation, async t => {
