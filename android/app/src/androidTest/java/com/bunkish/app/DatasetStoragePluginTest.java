@@ -80,6 +80,18 @@ public class DatasetStoragePluginTest {
     private String activeToken() throws Exception {
         Call call = new Call(new JSObject()); plugin.status(call); return call.success().result.getString("connection");
     }
+    @Test public void locationMetadataTracksTheDurableFolderRatherThanAnUnacceptedSelection() throws Exception {
+        Uri a = folder("A"), b = folder("B");
+        JSObject selected = plugin.stageFolder(a, RW);
+        String locationA = StorageLocation.displayLocation(a.getAuthority(), DocumentsContract.getTreeDocumentId(a));
+        assertEquals(locationA, selected.getString("folderLocation"));
+        String tokenA = selected.getString("connection");
+        activate(tokenA, files(tokenA)).success();
+        stage(b);
+        Call status = new Call(new JSObject()); plugin.status(status);
+        assertEquals(locationA, status.success().result.getString("folderLocation"));
+    }
+
     private Call apply(String token, String before, String after) {
         Call call = new Call(new JSObject().put("connection", token).put("checks", new JSObject().put("app-settings.json", before))
             .put("writes", new JSObject().put("app-settings.json", after)));

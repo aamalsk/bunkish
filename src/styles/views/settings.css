@@ -150,3 +150,13 @@
 [aria-checked="true"] > .settings-toggle::before {
   transform: translateX(18px);
 }
+
+.settings-section-heading {
+  margin: 22px 4px 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.storage-folder-location {
+  overflow-wrap: anywhere;
+}

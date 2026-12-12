@@ -5,6 +5,20 @@ import java.util.Locale;
 
 /** ExternalStorageProvider document IDs are volume:relative/path, not portable dataset paths. */
 final class StorageLocation {
+    static String displayLocation(String authority, String documentId) {
+        if ("com.android.externalstorage.documents".equals(authority)) {
+            int separator = documentId.indexOf(':');
+            if (separator >= 0) {
+                String volume = documentId.substring(0, separator);
+                String path = documentId.substring(separator + 1);
+                String label = "primary".equalsIgnoreCase(volume) ? "Internal storage" : "Storage volume " + volume;
+                return path.isEmpty() ? label : label + " / " + path;
+            }
+        }
+        // Other providers may use opaque IDs rather than filesystem paths.
+        return authority + " / " + documentId;
+    }
+
     static boolean containsDocument(String parentId, String childId) {
         parentId = parentId.toLowerCase(Locale.ROOT);
         childId = childId.toLowerCase(Locale.ROOT);

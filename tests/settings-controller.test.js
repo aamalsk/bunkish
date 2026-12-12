@@ -1,6 +1,9 @@
 import { memoryRepository } from './helpers/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fixture } from './helpers/android-device.js';
+import { createRestoreManager } from '../src/scripts/storage/restore.js';
+import { parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 import { setupSettings } from '../src/scripts/settings/controller.js';
 
 function element() {
@@ -9,7 +12,7 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-async function screen(restoration = null, { onChange = async () => {}, onOpenFolder = async () => {}, semesters = null } = {}) {
+async function screen(restoration = null, { onChange = async () => {}, onReconnect = async () => {}, semesters = null } = {}) {
   semesters ??= await memoryRepository();
   const content = element();
   const dialog = element();
@@ -26,7 +29,7 @@ async function screen(restoration = null, { onChange = async () => {}, onOpenFol
     '[data-close-dialog]': close, h2: title })[selector];
   const controller = setupSettings({ querySelector: () => view, defaultView: {
     FormData: class { constructor(form) { this.form = form; } get() { return this.form.name; } },
-  } }, semesters, { restoration, onOpenFolder, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
+  } }, semesters, { restoration, onReconnect, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
   return {
     ...controller, semesters, content, dialog, body, error, changes,
     setBusy(value) { busy = value; },
@@ -105,7 +108,8 @@ test('restore selects and validates before confirmation, and cancellation keeps 
     selections++;
     return { semesters: 2, async restore() { restores++; } };
   } });
-  assert.match(app.content.innerHTML, /Restore from folder or ZIP file/);
+  await app.click('storage-backup');
+  assert.match(app.content.innerHTML, /Restore backup/);
   assert.doesNotMatch(app.content.innerHTML, /Portable data folder|Recovery copies/);
   await app.click('restore');
   assert.equal(app.dialog.open, true);
@@ -113,6 +117,7 @@ test('restore selects and validates before confirmation, and cancellation keeps 
   await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'cancel' } }) } });
   assert.equal(app.dialog.open, false);
   assert.equal(restores, 0);
+  await app.click('storage-backup');
   await app.click('restore');
   await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
   assert.equal(restores, 1);
@@ -123,6 +128,7 @@ test('restore selects and validates before confirmation, and cancellation keeps 
 
 test('restore commit failures stay visible and keep the dialog open', async () => {
   const app = await screen({ async select() { return { semesters: 1, async restore() { throw new Error('Storage is full'); } }; } });
+  await app.click('storage-backup');
   await app.click('restore');
   await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
   assert.equal(app.dialog.open, true);
@@ -132,11 +138,13 @@ test('restore commit failures stay visible and keep the dialog open', async () =
 
 test('invalid selection and picker cancellation never show a replacement confirmation', async () => {
   const app = await screen({ async select() { throw new Error('Backup is corrupted. Existing data was not changed.'); } });
+  await app.click('storage-backup');
   await app.click('restore');
   assert.equal(app.dialog.open, false);
   assert.match(app.content.innerHTML, /Backup is corrupted/);
   assert.equal(app.changes.length, 0);
   const cancelled = await screen({ async select() { return null; } });
+  await cancelled.click('storage-backup');
   await cancelled.click('restore');
   assert.equal(cancelled.dialog.open, false);
   assert.equal(cancelled.changes.length, 0);
@@ -147,9 +155,11 @@ test('busy views block backup selection and confirmation', async () => {
   let restores = 0;
   const app = await screen({ async select() { selections++; return { semesters: 1, restore() { restores++; } }; } });
   app.setBusy(true);
+  await app.click('storage-backup');
   await app.click('restore');
   assert.equal(selections, 0);
   app.setBusy(false);
+  await app.click('storage-backup');
   await app.click('restore');
   app.setBusy(true);
   await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
@@ -164,6 +174,7 @@ test('a view reload error after commit reports successful restoration with resta
   const app = await screen({ async select() { return { semesters: 1, restore() { committed = true; } }; } }, {
     async onChange(id, options) { assert.equal(options.force, true); throw new Error('View failed to mount'); },
   });
+  await app.click('storage-backup');
   await app.click('restore');
   await app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
   assert.equal(committed, true);
@@ -189,27 +200,30 @@ test('preview settings remain browsable while actions requiring storage are bloc
   assert.equal(semesters.read().semesters.length, 1);
 });
 
-test('Open data folder delegates pending-save handling and blocks duplicate picker actions', async () => {
+test('Select data folder delegates pending-save handling and blocks duplicate picker actions', async () => {
   let complete;
   let opened = 0;
-  const app = await screen(null, { onOpenFolder: () => {
+  const app = await screen(null, { onReconnect: () => {
     opened++;
     return new Promise(resolve => { complete = resolve; });
   } });
-  assert.match(app.content.innerHTML, /Open data folder/);
+  await app.click('storage-backup');
+  assert.match(app.content.innerHTML, /Select data folder/);
+  assert.doesNotMatch(app.content.innerHTML, /Open data folder/);
   app.setBusy(true); // drafts can be dirty; the app flushes them before selection.
-  const opening = app.click('open-folder');
-  await app.click('open-folder');
+  const opening = app.click('storage');
+  await app.click('storage');
   assert.equal(opened, 1);
   complete(true);
   await opening;
   assert.match(app.content.innerHTML, /Data folder opened/);
 });
 
-test('failed folder opening reports the error and keeps Settings usable', async () => {
-  const app = await screen(null, { onOpenFolder: async () => { throw new Error('Target checksum mismatch'); } });
+test('failed folder selection reports the error and keeps Settings usable', async () => {
+  const app = await screen(null, { onReconnect: async () => { throw new Error('Target checksum mismatch'); } });
   const before = app.semesters.read();
-  await app.click('open-folder');
+  await app.click('storage-backup');
+  await app.click('storage');
   assert.match(app.content.innerHTML, /Target checksum mismatch/);
   assert.deepEqual(app.semesters.read(), before);
   await app.click('semesters');
@@ -219,6 +233,7 @@ test('failed folder opening reports the error and keeps Settings usable', async 
 test('resetting Settings after opening a folder clears old restore confirmation state', async () => {
   let restored = 0;
   const app = await screen({ async select() { return { semesters: 1, restore() { restored++; } }; } });
+  await app.click('storage-backup');
   await app.click('restore');
   assert.equal(app.dialog.open, true);
   assert.match(app.body.innerHTML, /verified backup/);
@@ -274,4 +289,104 @@ test('General blocks unsaved or unconfigured storage and reports preference writ
   Object.defineProperty(app.semesters, 'configured', { get: () => false });
   await app.click('toggle-unverified');
   assert.match(app.content.innerHTML, /select a storage folder before managing saved data/);
+});
+
+test('Storage follows Semesters, contains only the relocated controls, and supports both back actions', async () => {
+  const app = await screen();
+  const main = app.content.innerHTML;
+  assert.ok(main.indexOf('data-settings-action="storage-backup"') > main.indexOf('data-settings-action="semesters"'));
+  assert.match(main, /href="#storage-database"/);
+  assert.doesNotMatch(main, /data-settings-action="(?:storage|backup|restore|open-folder)"/);
+  await app.click('storage-backup');
+  assert.match(app.content.innerHTML, /Storage, Backup &amp; Restore/);
+  assert.match(app.content.innerHTML, /Data location/);
+  assert.match(app.content.innerHTML, /Backup &amp; Restore/);
+  for (const action of ['storage', 'backup', 'restore']) {
+    assert.match(app.content.innerHTML, new RegExp(`data-settings-action="${action}"`));
+  }
+  assert.doesNotMatch(app.content.innerHTML, /Open data folder|Rollback|data-settings-action="(?:general|semesters)"/);
+  assert.equal(app.handleBack(), true);
+  assert.equal(app.content.innerHTML, main);
+  assert.equal(app.handleBack(), false);
+  await app.click('storage-backup');
+  await app.click('back');
+  assert.equal(app.content.innerHTML, main);
+});
+
+test('Storage renders and refreshes the active SAF location safely without inventing a default path', async () => {
+  const app = await screen();
+  let location = 'Internal storage / Documents/School & <Bunkish>';
+  Object.defineProperty(app.semesters, 'connectionLocation', { get: () => location });
+  await app.click('storage-backup');
+  assert.match(app.content.innerHTML, /Internal storage \/ Documents\/School &amp; &lt;Bunkish&gt;/);
+  location = 'Storage volume 1234-ABCD / Attendance/Bunkish';
+  app.refresh();
+  assert.match(app.content.innerHTML, /Storage volume 1234-ABCD \/ Attendance\/Bunkish/);
+  assert.doesNotMatch(app.content.innerHTML, /School/);
+  location = null;
+  app.refresh();
+  assert.match(app.content.innerHTML, /Folder location unavailable/);
+  Object.defineProperty(app.semesters, 'configured', { get: () => false });
+  app.refresh();
+  assert.match(app.content.innerHTML, /No data folder selected/);
+  assert.doesNotMatch(app.content.innerHTML, /Documents\/Bunkish/);
+});
+
+test('relocated backup preserves success, cancellation, errors and pending-save protection', async () => {
+  const app = await screen();
+  let calls = 0;
+  let result = {};
+  app.semesters.createBackup = async () => { calls++; if (result instanceof Error) throw result; return result; };
+  await app.click('storage-backup');
+  app.setBusy(true);
+  await app.click('backup');
+  assert.equal(calls, 0);
+  assert.match(app.content.innerHTML, /Wait for pending saves/);
+  app.setBusy(false);
+  await app.click('backup');
+  assert.match(app.content.innerHTML, /Backup saved and verified/);
+  result = { cancelled: true };
+  await app.click('backup');
+  assert.match(app.content.innerHTML, /Backup cancelled/);
+  result = new Error('Permission revoked');
+  await app.click('backup');
+  assert.match(app.content.innerHTML, /Permission revoked/);
+  assert.match(app.content.innerHTML, /data-settings-action="restore"/);
+  assert.equal(calls, 3);
+});
+
+test('unconfirmed connections retain folder selection without an Open folder option', async () => {
+  const app = await screen();
+  Object.defineProperty(app.semesters, 'connectionUnavailable', { get: () => true });
+  app.refresh();
+  assert.match(app.content.innerHTML, /Select data folder/);
+  assert.doesNotMatch(app.content.innerHTML, /Open data folder|data-settings-action="(?:backup|restore)"/);
+});
+
+
+test('relocated restore validates real portable data and requires a verified native backup before replacement', async () => {
+  const { store, disk } = await fixture();
+  const before = store.read();
+  const originalFiles = structuredClone(disk.folders.A);
+  const restoration = createRestoreManager(store, { async select() { return { files: disk.folders.B }; } });
+  const app = await screen(restoration, { semesters: store });
+  await app.click('storage-backup');
+  await app.click('restore');
+  assert.deepEqual(store.read(), before);
+  disk.backupResult = { cancelled: true };
+  const confirm = () => app.body.events.click({ target: { closest: () => ({ dataset: { restoreAction: 'confirm' } }) } });
+  await confirm();
+  assert.equal(app.dialog.open, true);
+  assert.match(app.error.textContent, /Restore cancelled/);
+  assert.deepEqual(disk.folders.A, originalFiles);
+  disk.backupResult = { verified: false };
+  await confirm();
+  assert.match(app.error.textContent, /could not be verified/);
+  assert.deepEqual(disk.folders.A, originalFiles);
+  delete disk.backupResult;
+  await confirm();
+  assert.equal(app.dialog.open, false);
+  assert.equal(store.read().semesters[0].name, 'Other semester');
+  assert.deepEqual(await parsePortableFiles(disk.backups.at(-1).files), before);
+  assert.equal(disk.reference, 'A');
 });

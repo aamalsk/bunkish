@@ -43,12 +43,12 @@ export function device(folders) {
       throw new Error('The storage connection changed');
     }
     const plugin = {
-      async status() { return { configured: Boolean(disk.reference), connection: active.token, folder: active.name }; },
+      async status() { return { configured: Boolean(disk.reference), connection: active.token, folder: active.name, folderLocation: disk.reference ? `Internal storage / Documents/${active.name}` : null }; },
       async selectFolder() {
         await disk.hooks.select?.();
         if (!disk.next) return { cancelled: true };
         candidate = { name: disk.next, token: crypto.randomUUID() };
-        return { connection: candidate.token, folder: candidate.name };
+        return { connection: candidate.token, folder: candidate.name, folderLocation: `Internal storage / Documents/${candidate.name}` };
       },
       async read({ connection }) {
         const { name } = target(connection);

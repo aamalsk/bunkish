@@ -71,6 +71,9 @@ public class DatasetStoragePlugin extends Plugin {
     }
     protected boolean persistFolderReference(String tree) { return preferences().edit().putString("tree", tree).commit(); }
     protected void dispatch(Runnable work) { getBridge().execute(work); }
+    private String folderLocation(Uri tree) {
+        return StorageLocation.displayLocation(tree.getAuthority(), DocumentsContract.getTreeDocumentId(tree));
+    }
     private String folderIdentity(Uri tree) {
         String id = DocumentsContract.getTreeDocumentId(tree);
         if ("com.android.externalstorage.documents".equals(tree.getAuthority())) id = id.toLowerCase(java.util.Locale.ROOT);
@@ -101,7 +104,8 @@ public class DatasetStoragePlugin extends Plugin {
         run(call, () -> {
             String saved = preferences().getString("tree", null);
             return new JSObject().put("configured", saved != null).put("connection", activeConnection)
-                .put("folder", saved == null ? null : folderIdentity(Uri.parse(saved))).put("uncertain", connectionUncertain);
+                .put("folder", saved == null ? null : folderIdentity(Uri.parse(saved)))
+                .put("folderLocation", saved == null ? null : folderLocation(Uri.parse(saved))).put("uncertain", connectionUncertain);
         });
     }
     private void useConnection(PluginCall call) throws IOException {
@@ -391,7 +395,7 @@ public class DatasetStoragePlugin extends Plugin {
         candidateFlags = flags;
         documents.clear();
         candidateConnection = java.util.UUID.randomUUID().toString();
-        return new JSObject().put("connection", candidateConnection).put("folder", folderIdentity(candidate));
+        return new JSObject().put("connection", candidateConnection).put("folder", folderIdentity(candidate)).put("folderLocation", folderLocation(candidate));
     }
     private void requireSeparateFolders(Uri previous, Uri selected) throws Exception {
         if (!Objects.equals(previous.getAuthority(), selected.getAuthority()) || folderIdentity(previous).equals(folderIdentity(selected))) return;

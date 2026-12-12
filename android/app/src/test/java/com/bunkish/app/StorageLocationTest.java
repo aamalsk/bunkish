@@ -5,6 +5,13 @@ import java.io.IOException;
 import org.junit.Test;
 
 public class StorageLocationTest {
+    @Test public void displaysSelectedSafLocationWithoutChangingCaseOrGuessingProviderPaths() {
+        assertEquals("Internal storage / Documents/MyBunkish", StorageLocation.displayLocation("com.android.externalstorage.documents", "primary:Documents/MyBunkish"));
+        assertEquals("Storage volume 1234-ABCD / School/Bunkish", StorageLocation.displayLocation("com.android.externalstorage.documents", "1234-ABCD:School/Bunkish"));
+        assertEquals("Internal storage", StorageLocation.displayLocation("com.android.externalstorage.documents", "primary:"));
+        assertEquals("custom.provider / opaque-id", StorageLocation.displayLocation("custom.provider", "opaque-id"));
+    }
+
     @Test public void sharedStorageContainmentIsCaseInsensitiveAndKeepsPathBoundaries() {
         assertTrue(StorageLocation.containsDocument("primary:Documents/Bunkish", "PRIMARY:documents/BUNKISH/semesters"));
         assertTrue(StorageLocation.containsDocument("primary:documents/bunkish", "primary:Documents/Bunkish"));

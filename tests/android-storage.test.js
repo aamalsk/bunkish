@@ -52,3 +52,34 @@ test('Android selects and accepts one shared dataset without accessing browser p
     });
   }
 });
+
+test('Android folder display metadata follows only the accepted SAF connection and survives reload', async () => {
+  let selected = { connection: 'candidate', folder: 'provider:other', folderLocation: 'Storage volume 1234-ABCD / School/Bunkish' };
+  let active = { connection: 'active', folder: 'provider:original', folderLocation: 'Internal storage / Documents/MyBunkish' };
+  const plugin = {
+    async status() { return { ...active, configured: true }; },
+    async read() { return { files: {}, entries: 0 }; },
+    async selectFolder() { return selected; },
+    async discardFolder() {},
+    async acceptFolder() { active = { ...selected }; },
+  };
+  const backend = createAndroidStorage(plugin);
+  const store = createSemesterStorage({ backend });
+  await backend.load();
+  assert.equal(store.connectionLocation, active.folderLocation);
+  await backend.select();
+  assert.equal(store.connectionLocation, active.folderLocation);
+  await backend.reject();
+  assert.equal(store.connectionLocation, active.folderLocation);
+  selected = { cancelled: true };
+  await backend.select();
+  assert.equal(store.connectionLocation, active.folderLocation);
+  selected = { connection: 'new', folder: 'provider:new', folderLocation: 'Storage volume 1234-ABCD / NewFolder' };
+  await backend.select();
+  await backend.accept({});
+  assert.equal(store.connectionLocation, selected.folderLocation);
+  const restarted = createAndroidStorage(plugin);
+  await restarted.load();
+  assert.equal(restarted.location, selected.folderLocation);
+  assert.equal(restarted.identity, selected.folder);
+});

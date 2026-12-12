@@ -124,6 +124,7 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
   return {
     read,
     get connectionVersion() { return epoch; },
+    get connectionLocation() { return backend.location ?? null; },
     get connectionIdentity() { return backend.identity ?? null; },
     get connectionUncertain() { return uncertain || Boolean(backend.uncertain); },
     get connectionUnavailable() { return writeBlocked; },

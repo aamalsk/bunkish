@@ -42,7 +42,24 @@ async function boot(t, setup = async () => {}) {
   t.after(() => app.destroy());
   await app.attendance.flushHistory();
   await app.timetable.flushDraft();
-  return { ...fixtureData, ...dom, app };
+  const click = async selector => {
+    if (selector === '[data-settings-action="storage"]' && !dom.root.querySelector(selector)) {
+      await dom.click('[data-settings-action="storage-backup"]');
+    }
+    await dom.click(selector);
+  };
+  return { ...fixtureData, ...dom, app, click };
+}
+
+async function selectFolder(root, click) {
+  const selecting = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  const panel = root.querySelector('.storage-setup');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+  if (root.querySelector('.storage-setup') && !root.querySelector('[data-selection-recovery]')) {
+    await panel.querySelectorAll('button').find(button => button.textContent === 'Not now').emit('click');
+  }
+  return selecting;
 }
 
 test('draft discard blocks new edits, duplicate discard and dismissal until the native write completes', async t => {
@@ -492,12 +509,12 @@ test('another background/foreground cycle during a pending check requires a fres
   assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge|class-row/);
 });
 
-test('Settings Open folder offers recovery for a newly selected interrupted dataset', async t => {
+test('Settings folder selection offers recovery for a newly selected interrupted dataset', async t => {
   const { app, disk, root, click } = await boot(t);
   disk.folders.B = await interruptedFiles(disk.folders.B);
   const before = structuredClone(disk.folders);
   await click(settings);
-  const opening = click('[data-settings-action="open-folder"]');
+  const opening = selectFolder(root, click);
   await until(() => root.querySelector('[data-selection-recovery]'));
   const dialog = root.querySelector('[data-selection-recovery]');
   assert.equal(dialog.attributes.role, 'dialog');
@@ -510,8 +527,8 @@ test('Settings Open folder offers recovery for a newly selected interrupted data
   assert.deepEqual(disk.folders, before);
 });
 
-test('actual Open folder, Reconnect and fresh-install Add Timetable recover the selected folder', async t => {
-  for (const entry of ['open-folder', 'storage', 'fresh-open-folder', 'fresh-timetable']) {
+test('Settings folder selection and fresh-install Add Timetable recover the selected folder', async t => {
+  for (const entry of ['storage', 'fresh-storage', 'fresh-timetable']) {
     const fresh = entry.startsWith('fresh-');
     const { app, disk, root, click } = await boot(t, async ({ disk }) => {
       if (fresh) disk.reference = null;
@@ -522,8 +539,8 @@ test('actual Open folder, Reconnect and fresh-install Add Timetable recover the 
     const previousController = app.timetable;
     if (entry !== 'fresh-timetable') await click(settings);
     const opening = click(entry === 'fresh-timetable' ? '[data-action="open-timetable"]'
-      : `[data-settings-action="${entry === 'storage' ? 'storage' : 'open-folder'}"]`);
-    if (entry === 'storage' || entry === 'fresh-timetable') {
+      : '[data-settings-action="storage"]');
+    if (entry === 'storage' || entry === 'fresh-storage' || entry === 'fresh-timetable') {
       await until(() => root.querySelector('.storage-setup'));
       await root.querySelector('.storage-setup').querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
     }
@@ -553,7 +570,7 @@ test('actual recovery dialog keeps failed recovery and external conflicts cancel
     const { app, disk, root, click } = await boot(t);
     disk.folders.B = await interruptedFiles(disk.folders.B);
     await click(settings);
-    const opening = click('[data-settings-action="open-folder"]');
+    const opening = selectFolder(root, click);
     await until(() => root.querySelector('[data-selection-recovery]'));
     const dialog = root.querySelector('[data-selection-recovery]');
     if (failure === 'damaged') {
@@ -580,7 +597,7 @@ test('actual recovery dialog keeps failed recovery and external conflicts cancel
     delete disk.hooks.apply;
     await click('[data-view="attendance"]');
     await click(settings);
-    assert.match(root.querySelector('[data-settings-content]').innerHTML, /data-settings-action="open-folder"/);
+    assert.match(root.querySelector('[data-settings-content]').innerHTML, /data-settings-action="(?:storage-backup|storage)"/);
     app.destroy();
   }
 });
@@ -589,7 +606,7 @@ test('failed selected recovery can be retried from the same UI dialog without se
   const { app, disk, root, click } = await boot(t);
   disk.folders.B = await interruptedFiles(disk.folders.B);
   await click(settings);
-  const opening = click('[data-settings-action="open-folder"]');
+  const opening = selectFolder(root, click);
   await until(() => root.querySelector('[data-selection-recovery]'));
   const dialog = root.querySelector('[data-selection-recovery]');
   const recover = dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data');
@@ -640,7 +657,7 @@ test('dialog cancellation cannot interrupt an active selected-folder recovery', 
   const { app, disk, root, click } = await boot(t);
   disk.folders.B = await interruptedFiles(disk.folders.B);
   await click(settings);
-  const opening = click('[data-settings-action="open-folder"]');
+  const opening = selectFolder(root, click);
   await until(() => root.querySelector('[data-selection-recovery]'));
   const dialog = root.querySelector('[data-selection-recovery]');
   let release;
@@ -665,7 +682,7 @@ test('actual app startup and Settings opening replace every controller and prese
   const original = structuredClone(disk.folders.A);
   const old = app.timetable;
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(disk.reference, 'B');
   assert.notEqual(app.timetable, old);
   assert.match(root.querySelector('[data-settings-content]').innerHTML, /Data folder opened/);
@@ -683,7 +700,7 @@ test('failed history and draft writes cannot lock the actual Settings picker; un
   disk.hooks.read = name => { if (name === 'A') throw new Error('SAF permission revoked'); };
   const original = structuredClone(disk.folders.A);
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(disk.reference, 'B');
   assert.deepEqual(disk.folders.A, original);
   assert.equal(app.recoveryChanges().length, 1);
@@ -739,7 +756,7 @@ test('uncertain native activation hides old attendance, recommendations and data
     throw new Error('Lost activation reply');
   };
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(app.semesters.connectionUncertain, true);
   assert.throws(() => app.semesters.read(), /Confirm/);
   await assert.rejects(app.timetable.flushDraft());
@@ -758,7 +775,7 @@ test('uncertain native activation hides old attendance, recommendations and data
   assert.deepEqual(app.recoveryChanges(), retained);
   assert.equal(disk.backups.length, backupCount);
   delete disk.hooks.afterAccept;
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(app.semesters.connectionUncertain, false);
   assert.equal(app.semesters.read().settings.theme, 'light');
 });
@@ -808,7 +825,7 @@ test('failed manual attendance edits survive the history queue failure and canno
   await click('[data-modal-action="mark-absent"]');
   assert.match(root.querySelector('#management-view').querySelector('[data-dialog-error]').textContent, /Unmounted/);
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(disk.reference, 'B');
   const changes = app.recoveryChanges();
   assert.equal(changes.length, 1);
@@ -818,18 +835,18 @@ test('failed manual attendance edits survive the history queue failure and canno
 });
 
 test('returning to an unchanged original folder retries retained work only there', async t => {
-  const { app, disk, click } = await boot(t);
+  const { app, disk, click, root } = await boot(t);
   await click('[data-view="timetable"]');
   await click('[data-action="edit-timetable"]');
   disk.hooks.apply = name => { if (name === 'A') throw new Error('Unmounted'); };
   await assert.rejects(app.timetable.flushDraft());
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   await app.attendance.flushHistory();
   const other = structuredClone(disk.folders.B);
   delete disk.hooks.apply;
   disk.next = 'A';
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   await app.timetable.flushDraft();
   assert.equal(app.semesters.read().semesters[0].draft.stage, 'schedule');
   assert.equal(app.recoveryChanges().length, 0);
@@ -837,13 +854,13 @@ test('returning to an unchanged original folder retries retained work only there
 });
 
 test('external revisions prevent retained edits from overwriting the reconnected folder', async t => {
-  const { app, disk, click } = await boot(t);
+  const { app, disk, click, root } = await boot(t);
   await click('[data-view="timetable"]');
   await click('[data-action="edit-timetable"]');
   disk.hooks.apply = name => { if (name === 'A') throw new Error('External changes'); };
   await assert.rejects(app.timetable.flushDraft());
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   const external = await parsePortableFiles(disk.folders.A);
   external.revision = crypto.randomUUID();
   external.semesters[0].timetable.subjects[0].name = 'Edited outside Bunkish';
@@ -855,7 +872,7 @@ test('external revisions prevent retained edits from overwriting the reconnected
   const changed = structuredClone(disk.folders.A);
   delete disk.hooks.apply;
   disk.next = 'A';
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   await app.timetable.flushDraft();
   await app.attendance.flushHistory();
   assert.equal(app.timetable.getSaved().subjects[0].name, 'Edited outside Bunkish');
@@ -879,7 +896,7 @@ test('failed connected-folder retries can be cancelled without rendering stale r
   await click('[data-view="attendance"]');
   assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(disk.reference, 'B');
   assert.equal(app.semesters.connectionUnavailable, false);
 });
@@ -903,12 +920,10 @@ test('cancelling a reconnect panel after uncertain activation never brings old r
   assert.throws(() => app.semesters.read(), /Confirm/);
 });
 
-test('existing-folder opening rejects empty targets; explicit setup initializes only that empty folder', async t => {
+test('Settings folder selection initializes only the explicitly selected empty folder', async t => {
   const { app, disk, click, root } = await boot(t, async ({ disk }) => { disk.folders.B = {}; });
   const original = structuredClone(disk.folders.A);
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
-  assert.equal(disk.reference, 'A');
   assert.deepEqual(disk.folders.B, {});
   const opening = click('[data-settings-action="storage"]');
   await until(() => root.querySelector('.storage-setup'));
@@ -937,11 +952,11 @@ test('actual startup can select a healthy folder while the remembered authoritat
 });
 
 test('externally corrupted active JSON cannot prevent Settings opening an independent healthy dataset', async t => {
-  const { app, disk, click } = await boot(t);
+  const { app, disk, click, root } = await boot(t);
   disk.folders.A['app-settings.json'] += ' ';
   const changed = structuredClone(disk.folders.A);
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(disk.reference, 'B');
   assert.equal(app.semesters.read().settings.theme, 'light');
   assert.deepEqual(disk.folders.A, changed);
@@ -953,7 +968,7 @@ test('pending activation cannot display old recommendations while the native rep
   let activating = false;
   disk.hooks.beforeAccept = () => { activating = true; return new Promise(resolve => { release = resolve; }); };
   await click(settings);
-  const opening = click('[data-settings-action="open-folder"]');
+  const opening = selectFolder(root, click);
   await until(() => activating);
   await click('[data-view="attendance"]');
   assert.match(root.querySelector('[data-attendance-content]').textContent, /paused until it finishes/);
@@ -969,7 +984,7 @@ test('an unverifiable opaque-provider target does not reactivate stale data from
   const before = structuredClone(disk.folders);
   disk.hooks.beforeAccept = () => { throw Object.assign(new Error('Cannot verify separate folders after permission loss'), { code: 'ACTIVE_FOLDER_UNAVAILABLE' }); };
   await click(settings);
-  await click('[data-settings-action="open-folder"]');
+  await selectFolder(root, click);
   assert.equal(app.semesters.connectionUnavailable, true);
   assert.throws(() => app.semesters.read(), /unavailable/);
   await click('[data-view="attendance"]');
@@ -1168,4 +1183,29 @@ test('General preference propagates without remounting, survives SAF restart, an
   assert.equal(restarted.semesters.read().settings.treatUnverifiedAsPresent, true);
   assert.match(restartedDom.root.querySelector('[data-attendance-content]').innerHTML, /100.0%/);
   assert.deepEqual(restarted.semesters.read().semesters, before);
+});
+
+
+test('relocated Storage shows the accepted folder and creates a validated backup through the native boundary', async t => {
+  const { app, disk, root, click } = await boot(t);
+  await click(settings);
+  assert.equal(root.querySelector('[data-settings-action="backup"]'), null);
+  assert.equal(root.querySelector('[data-settings-action="open-folder"]'), null);
+  await click('[data-settings-action="storage-backup"]');
+  assert.equal(root.querySelector('[data-folder-location]').textContent, 'Internal storage / Documents/A');
+  await click('[data-settings-action="backup"]');
+  assert.match(root.querySelector('[data-settings-content]').textContent, /Backup saved and verified/);
+  assert.deepEqual(await parsePortableFiles(disk.backups.at(-1).files), app.semesters.read());
+  await selectFolder(root, click);
+  await click('[data-settings-action="storage-backup"]');
+  assert.equal(root.querySelector('[data-folder-location]').textContent, 'Internal storage / Documents/B');
+  disk.next = null;
+  const selecting = click('[data-settings-action="storage"]');
+  await until(() => root.querySelector('.storage-setup'));
+  const panel = root.querySelector('.storage-setup');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Select storage folder').emit('click');
+  await panel.querySelectorAll('button').find(button => button.textContent === 'Not now').emit('click');
+  await selecting;
+  await click('[data-settings-action="storage-backup"]');
+  assert.equal(root.querySelector('[data-folder-location]').textContent, 'Internal storage / Documents/B');
 });

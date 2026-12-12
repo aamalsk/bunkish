@@ -1,9 +1,9 @@
 import { requireNativePlugin } from '../native-plugins.js';
 import { createFileStorage } from './file-storage.js';
 export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorage')) {
-  function connection(token, folder) {
+  function connection(token, folder, location) {
     let entryCount;
-    return { token, folder, storage: createFileStorage({
+    return { token, folder, location, storage: createFileStorage({
       async read() {
         const result = await plugin.read({ connection: token });
         entryCount = result.entries;
@@ -26,11 +26,12 @@ export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorag
     if (!active) {
       const status = await plugin.status();
       if (status.uncertain) { uncertain = true; throw unconfirmed(); }
-      active = connection(status.connection, status.folder);
+      active = connection(status.connection, status.folder, status.folderLocation);
     }
     return active;
   }
   return {
+    get location() { return active?.location ?? null; },
     get identity() { return active?.folder ?? active?.token ?? null; },
     get selectedIdentity() { return candidate?.folder ?? candidate?.token ?? null; },
     get uncertain() { return uncertain; },
@@ -42,7 +43,7 @@ export function createAndroidStorage(plugin = requireNativePlugin('DatasetStorag
     async select() {
       // Selection must not require access to the previously connected tree.
       const selected = await plugin.selectFolder();
-      if (!selected?.cancelled) candidate = connection(selected.connection, selected.folder);
+      if (!selected?.cancelled) candidate = connection(selected.connection, selected.folder, selected.folderLocation);
       return selected;
     },
     async reject() {

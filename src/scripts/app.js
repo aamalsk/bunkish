@@ -212,7 +212,6 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         await mount(id, options);
         attendance.refreshPreferences();
       },
-      onOpenFolder: () => selectStorage({ existingOnly: true }),
       isBusy: () => validating || storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
       onReconnect: () => selectStorage(),
       getRecoveryChanges: unsavedChanges,
