@@ -3,7 +3,8 @@ import test from 'node:test';
 import { DAYS, ICONS, copyDay } from '../src/scripts/timetable/model.js';
 import { captureAttendanceHistory, reconcileAttendanceHistory, newAttendance, getHistoricalClasses, markClassAttendance,
   computeSubjectStats, computeSemesterStats, attendanceHistoryDates, validateAttendance,
-  getTodaySchedule, resolveClassStatus, selectOverviewTarget, validateTracking } from '../src/scripts/attendance/model.js';
+  getTodaySchedule, resolveClassStatus, selectOverviewTarget, validateTracking,
+  localDateIso, parseIsoDate, addDaysIso } from '../src/scripts/attendance/model.js';
 import { renderManagement } from '../src/scripts/attendance/management-render.js';
 
 function schedule() {
@@ -13,6 +14,70 @@ function schedule() {
     { id: 'b', subjectId: 'math', start: '13:00', end: '14:00' },
   ];
   return { days, subjects: [{ id: 'math', name: 'Mathematics', icon: 'sigma' }], savedAt: '2026-12-02T00:00:00Z' };
+}
+
+test('accepted calendar years retain four digits through local formatting and day arithmetic', () => {
+  for (let year = 100; year <= 9999; year++) {
+    const prefix = String(year).padStart(4, '0');
+    const iso = `${prefix}-01-01`;
+    assert.equal(localDateIso(parseIsoDate(iso)), iso);
+    assert.equal(addDaysIso(iso, 1), `${prefix}-01-02`);
+  }
+  for (const [date, next] of [
+    ['0100-02-28', '0100-03-01'], ['0400-02-28', '0400-02-29'],
+    ['0999-12-31', '1000-01-01'], ['1900-02-28', '1900-03-01'],
+    ['2000-02-28', '2000-02-29'], ['2026-12-31', '2027-01-01'],
+  ]) {
+    assert.equal(addDaysIso(date, 1), next);
+    assert.equal(addDaysIso(next, -1), date);
+  }
+});
+
+test('date parsing and arithmetic keep the existing supported range and canonical string format', () => {
+  for (const date of ['0000-01-01', '0099-12-31', '10000-01-01', '100-01-01', '0100-02-29',
+    '2026-12-02\n', ['2026-12-02'], null]) {
+    assert.throws(() => parseIsoDate(date), /Invalid attendance date/);
+  }
+  assert.throws(() => addDaysIso('0100-01-01', -1), /Invalid attendance date/);
+  assert.throws(() => addDaysIso('9999-12-31', 1), /Invalid attendance date/);
+});
+
+for (const [start, end] of [
+  ['0100-01-01', '0100-01-03'], ['0999-12-30', '1000-01-02'],
+  ['2026-12-02', '2026-12-04'], ['9999-12-29', '9999-12-31'],
+]) {
+  test(`tracking ${start} through ${end} captures every date and agrees with uncaptured statistics`, () => {
+    const timetable = schedule();
+    for (const day of DAYS) timetable.days[day] = [{ id: `class-${day}`, subjectId: 'math', start: '09:00', end: '10:00' }];
+    const first = parseIsoDate(start);
+    first.setHours(8);
+    timetable.savedAt = first.toISOString();
+    const now = parseIsoDate(end);
+    now.setHours(16);
+    const tracking = validateTracking({ startedOn: start, endedOn: end });
+    const attendance = newAttendance(start);
+    // Independently enumerate the local calendar rather than using the helper under test.
+    const expected = [];
+    let expectedClasses = 0;
+    for (const date = new Date(first); date <= now; date.setDate(date.getDate() + 1)) {
+      expected.push(`${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`);
+      if (date.getDay() !== 0) expectedClasses++;
+    }
+    const subjectStats = computeSubjectStats(timetable, attendance, 'math', now, tracking);
+    const semesterStats = computeSemesterStats(timetable, attendance, now, tracking);
+    const captured = captureAttendanceHistory(timetable, attendance, now, tracking);
+    assert.deepEqual(Object.keys(captured.history), expected);
+    assert.equal(subjectStats.total, expectedClasses);
+    assert.equal(semesterStats.totalDays, expectedClasses * .5);
+    assert.deepEqual(computeSubjectStats(timetable, captured, 'math', now, tracking), subjectStats);
+    assert.deepEqual(computeSemesterStats(timetable, captured, now, tracking), semesterStats);
+    assert.deepEqual(captureAttendanceHistory(timetable, JSON.parse(JSON.stringify(captured)), now, tracking), captured);
+    const date = attendanceHistoryDates(captured)[0];
+    const marked = markClassAttendance(captured, date, captured.history[date][0].entry.id, 'absent', now);
+    assert.equal(computeSubjectStats(timetable, marked, 'math', now, tracking).absent, 1);
+    assert.equal(computeSubjectStats(timetable, marked, 'math', now, tracking).total, expectedClasses);
+    assert.doesNotThrow(() => renderManagement(marked, date, tracking));
+  });
 }
 
 test('historical validation preserves every supported icon in elapsed and pending snapshots', () => {

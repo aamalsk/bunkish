@@ -13,14 +13,14 @@ export function cloneAttendance(value) {
 }
 
 export function localDateIso(date = new Date()) {
-  const year = date.getFullYear();
+  const year = String(date.getFullYear()).padStart(4, '0');
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
 export function parseIsoDate(iso) {
-  if (!ISO_DATE_PATTERN.test(iso)) throw new Error('Invalid attendance date.');
+  if (typeof iso !== 'string' || iso.length !== 10 || !ISO_DATE_PATTERN.test(iso)) throw new Error('Invalid attendance date.');
   const [year, month, day] = iso.split('-').map(Number);
   const parsed = new Date(year, month - 1, day);
   if (
@@ -40,7 +40,9 @@ export function dayNameFromIso(iso) {
 export function addDaysIso(iso, delta) {
   const date = parseIsoDate(iso);
   date.setDate(date.getDate() + delta);
-  return localDateIso(date);
+  const next = localDateIso(date);
+  parseIsoDate(next);
+  return next;
 }
 
 export function validateTracking(tracking) {
@@ -159,6 +161,7 @@ function listTrackedDates(timetable, attendance, now, tracking) {
   const dates = [];
   for (let current = startIso; current <= endIso; current = addDaysIso(current, 1)) {
     dates.push(current);
+    if (current === endIso) break;
   }
   return dates;
 }

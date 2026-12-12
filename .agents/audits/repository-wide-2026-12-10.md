@@ -148,17 +148,21 @@
   - **Verification:** See the BUG-008 resolution pass below. Two background/foreground cycles retain the same form and typed/select/checkbox values, ignore submissions during validation, leave storage unchanged and allow subsequent explicit submission. Integrity failure, navigation away and destruction leave the dialog closed; submitted forms do not reopen on later resume.
   - **Related / remaining:** BUG-001's save/foreground interleavings and BUG-002/BUG-005 attendance regressions remain passing. Unselected findings remain unchanged. Unsubmitted form input stays in memory; persistence across process death, intentional dismissal or dataset/controller replacement is outside this healthy-foreground fix. Physical WebView dialog/keyboard/focus behavior remains unverified.
 
-## [ ] BUG-009 — Accepted early calendar years break tracking-date iteration
+## [x] BUG-009 — Accepted early calendar years break tracking-date iteration
 
 - **Classification:** ATTENDANCE_RELIABILITY
 - **Severity:** MEDIUM
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/attendance/model.js:15,40,148`.
 - **Issue:** Tracking validation accepts four-digit representations of years 0100–0999, but `localDateIso()` omits year padding. Date iteration then either throws on the next parse or exits early through lexicographic comparison, omitting actual classes. Requires an unusually early tracking date, for example in edited/imported data.
 - **Reproduction:** P09 accepts `0999-01-01` but generates `999-01-02`, stopping capture after the first date and counting zero current classes. Accepted `0100-01-01` instead causes capture to throw `Invalid attendance date`.
 - **Suggested fix:** Keep ISO years consistently padded and validate supported tracking ranges before persistence/import. Verify capture and statistics agree for every accepted date format.
+
+- **Attempt 1 — 2026-12-12:** Started at `0eea540` after verified BUG-006, clean. Confirmed that accepted early years lost their padding in `localDateIso`, invalidating date iteration/lexicographic comparisons. Before production edits, permanent regressions reproduced failed round trips, truncated early-year capture and overflow past the last supported date. `localDateIso` now pads years to four digits; parsing requires canonical string dates, arithmetic validates its result against the unchanged supported range (0100–9999), and tracked-date iteration stops at its inclusive end instead of stepping into an unsupported year. Changes remain in `src/scripts/attendance/model.js`, `tests/attendance-history.test.js` and `tests/portable-storage.test.js`.
+  - **Verification:** See the BUG-009 resolution pass below. January date formatting/day increments round-trip in every supported year, with leap-century and year-rollover checks. Capture and uncaptured/captured statistics agree against independently enumerated local calendars at the lower bound, 0999→1000, a modern control and the upper bound; absence editing, rendering and repeated capture remain correct. Early-year portable/legacy datasets retain dates/history and serialize unchanged without migration.
+  - **Related / remaining:** All previously resolved regressions remain passing, including BUG-003 and BUG-006 validation/import tests. No other finding is closed. Existing JSON schema and supported year range remain unchanged; malformed date representations are rejected, not coerced or repaired. Physical Android/WebView/SAF behavior remains unverified.
 
 ## [ ] BUG-010 — Android Back stays intercepted after attendance saving finishes
 
@@ -243,3 +247,14 @@
   - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **263 passed, 0 failed**, including every previously resolved regression and valid portable/legacy compatibility coverage.
   - `npm run build -- --outDir /tmp/bunkish-bug006-build` and `git diff --check` — passed; production/test diff reviewed.
 - **Limitations:** Synthetic JSON/model/restore and serialized rendering tests; no real user data, physical Android/WebView, native SAF/provider or APK testing. Shared timetable helpers and unrelated validation behavior were not changed.
+
+## Resolution pass — 2026-12-12 — BUG-009
+
+- **Revision / working tree:** Started at `0eea540`, clean; code, regressions and report committed together after BUG-006.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='accepted calendar years|existing supported range|tracking .* captures every date|early-year datasets' tests/attendance-history.test.js tests/portable-storage.test.js` — before production edits, **7 failing cases plus their portable-test parent (8 failures reported)**; modern-date control passed.
+  - `node --test --test-isolation=none tests/attendance-history.test.js tests/attendance-model.test.js tests/portable-storage.test.js tests/semester-storage.test.js tests/settings-controller.test.js tests/render-regressions.test.js` — **86 passed, 0 failed**.
+  - The focused command above with `TZ=Asia/Kolkata` and separately `TZ=America/New_York` — **9 passed, 0 failed in each timezone**; includes January round trips for all 9,900 supported years plus leap/century/year-boundary cases and portable/legacy reopen checks.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **272 passed, 0 failed**, including all previously resolved regressions.
+  - `npm run build -- --outDir /tmp/bunkish-bug009-build` and `git diff --check` — passed; final production/test diff reviewed.
+- **Limitations:** Synthetic clocks, bounded multi-day capture windows and portable storage doubles; no millennia-long catch-up stress test, exhaustive timezone/calendar coverage, physical Android/WebView/SAF or native APK testing. Existing portable size limits are unchanged. No unrelated functionality, dependencies, schemas or storage backends changed; no push.

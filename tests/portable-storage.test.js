@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRepository, timetable, backupSource } from './helpers/storage.js';
 import { createPortableFiles, parsePortableFiles, digest, json } from '../src/scripts/storage/portable-storage.js';
-import { newAttendance, captureAttendanceHistory, computeSemesterStats } from '../src/scripts/attendance/model.js';
+import { newAttendance, captureAttendanceHistory, computeSemesterStats, computeSubjectStats, parseIsoDate } from '../src/scripts/attendance/model.js';
 import { renderManagement } from '../src/scripts/attendance/management-render.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import { memoryBackend } from './helpers/storage.js';
@@ -126,6 +126,50 @@ test('valid historical boundary times survive portable reopening, rendering and 
   const completed = captureAttendanceHistory(null, attendance, new Date(2026, 11, 3, 8));
   assert.equal(completed.history['2026-12-02'].length, 2);
   assert.equal(computeSemesterStats(null, completed, new Date(2026, 11, 3, 8)).totalDays, 1);
+});
+
+test('early-year datasets preserve tracking, history and totals through portable and legacy reopening', async t => {
+  for (const [start, end] of [['0100-01-01', '0100-01-03'], ['0999-12-30', '1000-01-02']]) {
+    await t.test(start, async () => {
+      const source = await memoryRepository();
+      const data = source.read();
+      const item = data.semesters[0];
+      const first = parseIsoDate(start);
+      first.setHours(8);
+      const now = parseIsoDate(end);
+      now.setHours(16);
+      item.tracking = { startedOn: start, endedOn: end };
+      item.timetable = timetable();
+      item.timetable.savedAt = first.toISOString();
+      for (const day of Object.keys(item.timetable.days)) item.timetable.days[day] = [{ id: `class-${day}`, subjectId: 'subject-1', start: '09:00', end: '10:00' }];
+      item.attendance = newAttendance(start);
+      const initial = await createPortableFiles(data);
+      const backend = memoryBackend(initial);
+      const loaded = createSemesterStorage({ backend, now: () => now });
+      await loaded.prepare();
+      assert.deepEqual(await backend.snapshot(), initial);
+      const captured = captureAttendanceHistory(item.timetable, item.attendance, now, item.tracking);
+      assert.ok(Object.keys(captured.history).length >= 3, 'Early dates must not silently truncate capture');
+      const stats = computeSubjectStats(item.timetable, captured, 'subject-1', now, item.tracking);
+      assert.ok(stats.total >= 2);
+      await loaded.stores(item.id).attendance.save(captured);
+      const files = await backend.snapshot();
+      const parsed = await parsePortableFiles(files);
+      assert.deepEqual(parsed.semesters[0].attendance, captured);
+      assert.deepEqual(await createPortableFiles(parsed), files);
+      assert.deepEqual(computeSubjectStats(item.timetable, parsed.semesters[0].attendance, 'subject-1', now, item.tracking), stats);
+      const index = JSON.parse(files['semesters/index.json']);
+      delete index.semesters[0].tracking;
+      const legacy = await reseal({ ...files }, 'semesters/index.json', index);
+      const legacyBackend = memoryBackend(legacy);
+      const reopened = createSemesterStorage({ backend: legacyBackend, now: () => now });
+      await reopened.prepare();
+      const restored = reopened.read().semesters[0];
+      assert.deepEqual(restored.tracking, { startedOn: start, endedOn: null });
+      assert.deepEqual(restored.attendance, captured);
+      assert.deepEqual(await legacyBackend.snapshot(), legacy, 'Legacy opening must not migrate historical data');
+    });
+  }
 });
 
 test('the format is separated readable JSON and contains no permission or legacy keys', async () => {
