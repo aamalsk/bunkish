@@ -20,11 +20,22 @@ The current target screen size for development and testing is 444 × 985 pixels.
 
 ## Commit Messages
 
-- Use concise, descriptive commit messages in plain English.
-- Start with an imperative verb and capitalize the first letter.
+- Follow the Conventional Commits format: `type(scope): description`.
+- Use an appropriate type like: `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `style`, `chore`, `build`, or `ci`.
+- Include a scope when it meaningfully identifies the affected component. Otherwise, omit it.
+- Start the description with a lowercase imperative verb.
+- Keep commit messages concise, descriptive, and specific.
 - Describe the actual changes, not the eventual goal.
-- Avoid prefixes such as feat:, fix:, and refactor:.
+- Do not end the description with a period.
+- Never use unprefixed commit messages.
 - Never commit automatically unless explicitly requested.
+
+Examples:
+- `feat(attendance): add leave planning`
+- `fix(storage): prevent data loss during recovery`
+- `docs: update AGENTS.md`
+- `refactor: simplify semester management`
+- `test(storage): add recovery regression tests`
 
 ## Data Storage Architecture
 
