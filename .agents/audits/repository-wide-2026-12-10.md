@@ -1,0 +1,175 @@
+# Bunkish repository-wide bug audit
+
+- **Date:** 2026-12-10 (Asia/Kolkata).
+- **Scope and filters:** Entire repository; ATTENDANCE_RELIABILITY, SECURITY and OTHER; Critical through Low; no finding limit. Audit only, no fixes.
+- **Depth:** Cross-component source review plus synthetic integration, fault, boundary and lifecycle probes. This is broad coverage, not a claim of exhaustive correctness.
+- **Revision / working tree:** `2a2c5a99cfc7bd7de74e274ea3fc1e50b509f251`; tracked and untracked Git status clean at entry. Application code, README and existing tests unchanged; only audit artifacts added under the ignored `.agents/audits/` directory. No commits or pushes.
+- **Skill:** `.agents/skills/bug-audit/.agents/skills/bug-audit/SKILL.md`.
+- **Findings:** BUG-001–BUG-011; 0 Critical, 4 High, 5 Medium, 2 Low. Ten Confirmed; one Suspected security finding. At the initial audit, all were OPEN with zero remediation attempts; subsequent outcomes are recorded below.
+
+## Coverage, prior findings and evidence
+
+- Examined all authored production JavaScript: startup/mounting, fragments, navigation/back handling, timetable workflow/model/rendering, attendance/history/statistics, settings/semester lifecycle, autosave, portable validation, transaction journals, restore, folder switching and retained recovery changes. Traced controller state through queued storage and native connection identities.
+- Examined all seven production Java classes: SAF grants/references/routing, read/write verification, native mutation boundaries, cleanup, archive bounds/CRC/path/UTF-8 handling, restore pickers, back handling and activity setup. Also reviewed manifest/build/Capacitor configuration, all HTML/CSS, existing test coverage and the native fixture providers. Inspected Capacitor's local bridge dispatch implementation where relevant.
+- No previous audit reports were found in tracked Markdown or the local `.agents` tree. Existing `BUG-001` and `BUG-002` references in `tests/render-regressions.test.js` concern meridiem formatting and escaped-name rendering; both pass and are not duplicated here. IDs in this report are local to this report.
+- Reviewed recent history, especially `8173de7` (transactional timetable/history reconciliation), `394fcd1` (foreground integrity checks), `3d1ab92` (recovery races), `085db1f` (selected-folder recovery), `8419cc5` (tracking boundaries), and HEAD's rendering fixes. BUG-001 is a confirmed interaction regression introduced by the foreground pause path in `394fcd1`, bypassing the snapshot handoff from `8173de7`; BUG-008 also follows the newly introduced foreground pause behavior.
+- **Existing checks:** `npm test` exits successfully, reporting 24 file-level passes. Because this host's subprocess behavior obscures individual results, also ran `node --test --test-isolation=none`: **222 passed, 0 failed**. `npm run build -- --outDir /tmp/bunkish-audit-build`: passed; output stayed outside the repository.
+- **Java checks:** Compiled `BackupArchive.java`, `StorageLocation.java` and their two existing JUnit test classes into `/tmp/bunkish-audit-java` using `javac` with cached JUnit 4.13.2. Ran `org.junit.runner.JUnitCore com.bunkish.app.BackupArchiveTest com.bunkish.app.StorageLocationTest`: **12 passed**. Classpath used cached JUnit and Hamcrest 1.3; no dependencies downloaded.
+- **New evidence:** Run `node .agents/audits/repository-wide-2026-12-10-evidence.mjs` from the repository root. **P01–P10 pass**, asserting the defective behavior described below. These are historical audit probes, not permanent regression tests or fixes. They use real production JS with the existing DOM/Android bridge doubles and in-memory datasets. App probes depend on a Monday–Saturday run before 23:00; this pass ran on Thursday. P05 advances only the synthetic JavaScript clock. P10 models the native entry-count guard and does not execute SAF.
+- **Performance:** `node benchmarks/storage-validation.js` completed the 1- and 10-semester cases: median rename CPU time ~43/392 ms; ~0.60/5.97 MB modeled validation reads per rename; foreground median ~1.9/10 ms. These use six-year histories per semester and are not device latency. The 100-semester case terminated with exit 139 before a result; cause unestablished, so no performance bug is asserted from that termination.
+
+## Limitations and unexamined areas
+
+- No physical device/emulator execution or rendered screenshot verification, including the 444 × 985 target, smaller screens, large fonts, keyboard/IME behavior, accessibility services or OEM WebViews. UI findings below establish controller/markup behavior, not measured visual layout.
+- `./gradlew --offline --no-daemon :app:testDebugUnitTest` could not run: initially a read-only Gradle lock path, then after escalation a host networking error, “Could not determine a usable wildcard IP.” `adb devices -l` still failed after escalation because it could not bind its local listener. Consequently Android instrumentation, full APK build/lint and actual SAF/provider/fsync/permission/process-death behavior remain unverified. The pure Java checks above do not substitute for these.
+- No real user data, destructive tests, network services or executable security payloads were used. Denied `.env`, `.env.*` and `.envrc` files were not read. No external dependency-advisory lookup or comprehensive third-party/native-library audit; package/build configuration was reviewed locally.
+- Synthetic interleavings cover selected reproducible races, not every scheduler ordering. Physical power loss, storage exhaustion, provider faults, simultaneous external writers and long-running device performance were not reproduced. SAF's acknowledged lack of atomic compare-and-write remains a platform limitation, not a newly invented finding.
+
+## [ ] BUG-001 — Foreground validation drops a committed timetable update and resurrects removed attendance
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** HIGH
+- **Status:** OPEN
+- **Confidence:** Confirmed
+- **Attempts:** 0
+- **Location:** `src/scripts/app.js:189,251`; `src/scripts/attendance/controller.js:269`.
+- **Issue:** Foreground validation pauses attendance while a timetable save can still finish. `setTimetable(saved, committed)` discards the handoff when suspended; resume keeps the old timetable and history. A later capture can overwrite correctly reconciled attendance and restore a deleted class, producing durable incorrect totals.
+- **Reproduction:** P02 holds a timetable save, triggers foreground validation, then releases it: storage/timetable show the renamed subject while attendance still shows the original. P05 removes a future class under the same interleaving: it is absent immediately after commit, then returns in persisted history when the synthetic clock crosses its start.
+- **Suggested fix:** Retain/apply committed snapshots while rendering is paused, or settle saves before pausing and reload controller state before resuming. Verify removal and rescheduling across this interleaving and restart.
+- **Related:** Interaction regression from `394fcd1` against `8173de7`; existing controller regression tests do not combine commit handoff with foreground pause.
+
+## [x] BUG-002 — Copying today's schedule duplicates already elapsed classes
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** HIGH
+- **Status:** RESOLVED
+- **Confidence:** Confirmed
+- **Attempts:** 1
+- **Location:** `src/scripts/timetable/model.js:101`; `src/scripts/attendance/model.js:184,208`.
+- **Issue:** Copy-day creates fresh class IDs. Reconciliation preserves elapsed originals, then appends the replacement IDs as additional elapsed occurrences, even for identical subject/time slots. Repeated copying can inflate attendance percentages and safe leave margins.
+- **Reproduction:** P01 marks Wednesday's 09:00 class absent, copies an identical Thursday slot onto Wednesday after it elapsed, and saves. Expected one occurrence remains; actual history has two, changing subject attendance from 0% to 50% without attending anything.
+- **Suggested fix:** Define timetable changes' effective time and prevent replacement slots from retroactively becoming additional elapsed occurrences. Preserve the original absence and test repeated same-day copies.
+
+- **Attempt 1 — 2026-12-12:** Confirmed the root cause before production edits using failing permanent regressions. `captureAttendanceHistory` now keeps already captured elapsed occurrences frozen for today as well as past dates; only previously pending snapshots mature into history. Reconciliation still replaces future snapshots, so revised slots take effect prospectively without ID/subject/time deduplication or storage-schema changes. Changes remain in `src/scripts/attendance/model.js`, `tests/attendance-history.test.js` and `tests/semester-storage.test.js`.
+  - **Verification:** See the BUG-002 resolution pass below. Three regressions detect the original defect; repeated copies at/start/after class time preserve absence, totals, percentage and safe leave, while applicable afternoon and next-week replacements still count. Portable storage restart is tested without relying on controller handoff.
+  - **Related / remaining:** Existing removal/reschedule/clear, tracking, transaction recovery and rendering regressions pass. BUG-005's separate display/subject mismatch remains for the next requested fix; no other finding is closed. Already corrupted historical duplicates are preserved rather than silently discarded. Physical Android/SAF verification remains unavailable.
+
+## [ ] BUG-003 — Imported historical icons reach HTML without validation or escaping
+
+- **Classification:** SECURITY
+- **Severity:** HIGH
+- **Status:** OPEN
+- **Confidence:** Suspected (statically reachable unsafe HTML sink; executable impact not tested)
+- **Attempts:** 0
+- **Location:** `src/scripts/attendance/model.js:96`; `src/scripts/attendance/management-render.js:40`; `src/scripts/timetable/render.js:9`.
+- **Issue:** Historical `subject.icon` is accepted as any string, unlike current timetable icons. Portable import calls that validator, and management rendering passes the value into `icon()`, which interpolates it directly into a quoted HTML attribute before assignment to `innerHTML`. A crafted imported dataset could introduce active markup into the app's trusted WebView; access to app data/native capabilities is a potential consequence, not a verified exploit result. Requires opening/restoring attacker-supplied data with consistent checksums.
+- **Reproduction:** Static source-to-sink trace above; no executable payload or exploit reproduction was attempted. Native execution and any additional WebView mitigations remain unverified.
+- **Suggested fix:** Validate historical icons against the supported icon set and escape attribute values in the shared renderer. Add inert rendering/validation tests that ensure imported fields cannot create attributes or elements.
+- **Related:** BUG-006 covers a separate historical-model type-validation failure.
+
+## [ ] BUG-004 — Supported file counts can produce a journal that native recovery cannot read
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** HIGH
+- **Status:** OPEN
+- **Confidence:** Confirmed (production JS plus modeled native guard; SAF execution unavailable)
+- **Attempts:** 0
+- **Location:** `src/scripts/storage/portable-storage.js:21`; `src/scripts/storage/file-storage.js:63,97`; `android/app/src/main/java/com/bunkish/app/DatasetStoragePlugin.java:142`; `android/app/src/main/java/com/bunkish/app/RestoreStoragePlugin.java:134`.
+- **Issue:** Portable limits count files, while native reads count files plus directories. Staging before/after copies during a large restore exceeds the native 16,384-entry limit before active application; recovery starts with the same bounded read and also fails. The folder remains journal-blocked until manual intervention. Folder restore also has a smaller 4,096-total-entry budget than the portable format permits.
+- **Reproduction:** P10 creates two valid 4,096-file datasets with different semester IDs. Production commit stages a tree with 24,576 entries; the modeled native guard rejects both commit and subsequent recovery. Original active files survive, but the app cannot recover/read the folder. This requires a very large dataset (4,093 minimal semesters in the probe).
+- **Suggested fix:** Align file/directory/journal budgets and preflight worst-case transaction capacity before writing a journal. Verify maximum-size folder imports and interrupted restores through native SAF.
+
+## [ ] BUG-005 — Today's class can display one subject while marking attendance for another
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** MEDIUM
+- **Status:** OPEN
+- **Confidence:** Confirmed
+- **Attempts:** 0
+- **Location:** `src/scripts/attendance/model.js:193,239,350`; `src/scripts/attendance/controller.js:129`.
+- **Issue:** After an elapsed class is reassigned to a different subject, statistics use its frozen historical subject, while today's card/popup use the revised timetable subject under the same class ID. Marking the displayed subject absent changes the original subject's attendance instead.
+- **Reproduction:** P07 reassigns an elapsed class from Original to Physics. Today's card says Physics; marking it absent gives Original one absence while Physics still has zero total classes.
+- **Suggested fix:** Resolve displayed and editable elapsed occurrences from the same frozen occurrence used for statistics, with revised weekly details applied to future occurrences.
+- **Related:** BUG-002 is a distinct reconciliation problem involving replacement IDs rather than mismatched display identity.
+
+## [ ] BUG-006 — Historical time arrays pass portable validation and crash rendering/calculations
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** MEDIUM
+- **Status:** OPEN
+- **Confidence:** Confirmed
+- **Attempts:** 0
+- **Location:** `src/scripts/attendance/model.js:96`; `src/scripts/timetable/model.js:30`; `src/scripts/attendance/model.js:307`.
+- **Issue:** Historical times are regex-tested without requiring strings. JSON arrays containing one valid time pass regex coercion and the full portable parser, but consumers call `.split()` on the original array. A consistently checksummed malformed backup/folder can therefore be accepted and then prevent attendance UI startup or calculations.
+- **Reproduction:** P06 round-trips a historical `start: ['09:00']` through `createPortableFiles`/`parsePortableFiles`; `computeSemesterStats` then throws `TypeError: value.split is not a function`. The rendering path also calls string-only `timeLabel()`.
+- **Suggested fix:** Strictly validate historical entry/subject shapes, string identifiers and time types/ranges before accepting portable data; reject malformed imports without replacing usable data.
+
+## [ ] BUG-007 — Integrity failure hides the export controls for retained unsaved changes
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** MEDIUM
+- **Status:** OPEN
+- **Confidence:** Confirmed
+- **Attempts:** 0
+- **Location:** `src/scripts/settings/controller.js:15,50`; `src/scripts/app.js:87,214`.
+- **Issue:** Integrity handling retains dirty changes in memory, but blocked-connection Settings returns before rendering recovery entries and their export buttons. The user cannot export those retained edits until a folder can be successfully opened, and is not shown the warning that closing the app loses them. Confirmed-but-unavailable connections already have a storage recovery-backup API.
+- **Reproduction:** P03 creates a dirty draft, changes the synthetic persisted timetable to cause an integrity failure, then opens Settings: one retained recovery exists, but zero `save-recovery` controls are offered.
+- **Suggested fix:** Show retained changes and their lifetime warning even in blocked Settings; expose export whenever its connection prerequisites are met, with explicit errors otherwise.
+
+## [ ] BUG-008 — A healthy foreground check discards unfinished timetable form input
+
+- **Classification:** OTHER
+- **Severity:** MEDIUM
+- **Status:** OPEN
+- **Confidence:** Confirmed
+- **Attempts:** 0
+- **Location:** `src/scripts/app.js:262`; `src/scripts/timetable/controller.js:110,345`.
+- **Issue:** Returning to the app invokes `pause()`, which closes the subject/class dialog. Its unsubmitted field values exist only in the form and are not part of draft autosave. Reopening rebuilds the form from model state, losing edits even when validation succeeds and storage is unchanged.
+- **Reproduction:** P08 types a new subject name without submitting, triggers a healthy foreground check, and reopens the editor. The dialog was closed and the original name replaces the typed value.
+- **Suggested fix:** Preserve form state and restore the dialog after successful validation, or retain its input separately before pausing.
+
+## [ ] BUG-009 — Accepted early calendar years break tracking-date iteration
+
+- **Classification:** ATTENDANCE_RELIABILITY
+- **Severity:** MEDIUM
+- **Status:** OPEN
+- **Confidence:** Confirmed
+- **Attempts:** 0
+- **Location:** `src/scripts/attendance/model.js:15,40,148`.
+- **Issue:** Tracking validation accepts four-digit representations of years 0100–0999, but `localDateIso()` omits year padding. Date iteration then either throws on the next parse or exits early through lexicographic comparison, omitting actual classes. Requires an unusually early tracking date, for example in edited/imported data.
+- **Reproduction:** P09 accepts `0999-01-01` but generates `999-01-02`, stopping capture after the first date and counting zero current classes. Accepted `0100-01-01` instead causes capture to throw `Invalid attendance date`.
+- **Suggested fix:** Keep ISO years consistently padded and validate supported tracking ranges before persistence/import. Verify capture and statistics agree for every accepted date format.
+
+## [ ] BUG-010 — Android Back stays intercepted after attendance saving finishes
+
+- **Classification:** OTHER
+- **Severity:** LOW
+- **Status:** OPEN
+- **Confidence:** Confirmed (native enabled-state requests observed through the bridge double)
+- **Attempts:** 0
+- **Location:** `src/scripts/attendance/controller.js:48,58`; `src/scripts/back-navigation.js:25`.
+- **Issue:** Root-screen rendering enables native interception while a history save is pending. Successful queue completion decrements the busy counter without notifying back navigation. The next Back is swallowed while JS finally disables interception; normal exit requires another press.
+- **Reproduction:** P04 completes an automatic root attendance save: `isBusy()` is false but the last native enabled request is true. Pressing Back changes it to false without exiting.
+- **Suggested fix:** Synchronize back state whenever pending-save or manual-saving state settles, including success paths without another render.
+
+## [ ] BUG-011 — Attendance navigation label contains a spelling error
+
+- **Classification:** OTHER
+- **Severity:** LOW
+- **Status:** OPEN
+- **Confidence:** Confirmed (static markup)
+- **Attempts:** 0
+- **Location:** `src/components/navigation.html:9`.
+- **Issue:** The primary tab displays and exposes the accessible text “Attendancee Preview.”
+- **Reproduction:** Read the navigation fragment or load any app screen; the extra `e` is literal shared markup.
+- **Suggested fix:** Change the label to “Attendance Preview.”
+
+## Resolution pass — 2026-12-12 — BUG-002
+
+- **Revision / working tree:** Started at `2a2c5a99cfc7bd7de74e274ea3fc1e50b509f251`, clean; this fix and report are committed together. Audit report was previously ignored/untracked and is explicitly included in the fix commit.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='repeated same-day copies|replacement slots|copy-day saves' tests/attendance-history.test.js tests/semester-storage.test.js` — **3 failed with the original production condition restored**, confirming all new regressions detect BUG-002; fixed code restored afterward.
+  - `node --test --test-isolation=none tests/attendance-history.test.js tests/semester-storage.test.js tests/file-storage.test.js tests/attendance-controller.test.js tests/render-regressions.test.js` — **79 passed, 0 failed**.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **225 passed, 0 failed**, rerun after restoring fixed production code. Includes prior transaction/recovery, integrity, lifecycle and independently numbered rendering-bug regressions.
+  - `npm run build -- --outDir /tmp/bunkish-bug002-build` and `git diff --check` — passed.
+- **Limitations:** Deterministic synthetic model, controller and storage tests; no physical device/emulator or native SAF execution. Historical audit probes remain unchanged and assert defective behavior, so are not post-fix acceptance tests. Unselected findings retain their status/history.

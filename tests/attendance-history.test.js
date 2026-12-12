@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DAYS } from '../src/scripts/timetable/model.js';
+import { DAYS, copyDay } from '../src/scripts/timetable/model.js';
 import { captureAttendanceHistory, reconcileAttendanceHistory, newAttendance, getHistoricalClasses, markClassAttendance,
   computeSubjectStats, computeSemesterStats, attendanceHistoryDates, validateAttendance,
   getTodaySchedule, resolveClassStatus, selectOverviewTarget, validateTracking } from '../src/scripts/attendance/model.js';
@@ -14,6 +14,55 @@ function schedule() {
   ];
   return { days, subjects: [{ id: 'math', name: 'Mathematics', icon: 'sigma' }], savedAt: '2026-12-02T00:00:00Z' };
 }
+
+test('repeated same-day copies preserve elapsed absences and only replace future occurrences', () => {
+  const tracking = { startedOn: '2026-12-02', endedOn: '2026-12-02' };
+  for (const hour of [9, 10, 16]) {
+    const now = new Date(2026, 11, 2, hour);
+    let timetable = schedule();
+    timetable.days.Thursday = timetable.days.Wednesday.map(entry => ({ ...entry, id: `source-${entry.id}` }));
+    let attendance = markClassAttendance(captureAttendanceHistory(timetable, null, now, tracking), '2026-12-02', 'a', 'absent', now);
+    const before = computeSubjectStats(timetable, attendance, 'math', now, tracking);
+    for (let repeat = 0; repeat < 3; repeat++) {
+      const edited = structuredClone(timetable);
+      copyDay(edited, 'Thursday', ['Wednesday']);
+      edited.savedAt = now.toISOString();
+      attendance = reconcileAttendanceHistory(timetable, edited, attendance, now, tracking);
+      assert.deepEqual(computeSubjectStats(edited, attendance, 'math', now, tracking), before);
+      assert.deepEqual(getHistoricalClasses(attendance, '2026-12-02').map(item => item.entry.id), hour < 13 ? ['a'] : ['a', 'b']);
+      attendance = captureAttendanceHistory(edited, JSON.parse(JSON.stringify(attendance)), now, tracking);
+      assert.deepEqual(computeSubjectStats(edited, attendance, 'math', now, tracking), before);
+      timetable = edited;
+    }
+    const tomorrow = new Date(2026, 11, 3, 8);
+    const restarted = captureAttendanceHistory(timetable, JSON.parse(JSON.stringify(attendance)), tomorrow, tracking);
+    const classes = getHistoricalClasses(restarted, '2026-12-02');
+    assert.deepEqual(classes.map(item => item.entry.id), ['a', hour < 13 ? timetable.days.Wednesday[1].id : 'b']);
+    assert.equal(classes[0].status, 'absent');
+    const stats = computeSubjectStats(timetable, restarted, 'math', tomorrow, tracking);
+    assert.equal(stats.total, 2);
+    assert.equal(stats.percentage, 50);
+    assert.equal(stats.safeLeaveClasses, 0);
+    const nextWeek = captureAttendanceHistory(timetable, restarted, new Date(2026, 11, 9, 16), { startedOn: '2026-12-09', endedOn: null });
+    assert.deepEqual(getHistoricalClasses(nextWeek, '2026-12-09').map(item => item.entry.id), timetable.days.Wednesday.map(entry => entry.id));
+  }
+});
+
+test('replacement slots with different subjects or past times never invent elapsed occurrences', () => {
+  const previous = schedule();
+  const now = new Date(2026, 11, 2, 10);
+  const tracking = { startedOn: '2026-12-02', endedOn: '2026-12-02' };
+  const base = markClassAttendance(captureAttendanceHistory(previous, null, now, tracking), '2026-12-02', 'a', 'absent', now);
+  const edited = structuredClone(previous);
+  edited.subjects.push({ id: 'physics', name: 'Physics', icon: 'code' });
+  edited.days.Wednesday = [{ id: 'replacement', subjectId: 'physics', start: '08:00', end: '09:00' }];
+  edited.savedAt = now.toISOString();
+  const reconciled = reconcileAttendanceHistory(previous, edited, base, now, tracking);
+  const restarted = captureAttendanceHistory(edited, JSON.parse(JSON.stringify(reconciled)), new Date(2026, 11, 3, 8), tracking);
+  assert.deepEqual(getHistoricalClasses(restarted, '2026-12-02'), getHistoricalClasses(base, '2026-12-02'));
+  assert.equal(computeSubjectStats(edited, restarted, 'physics', now, tracking).total, 0);
+  assert.equal(computeSubjectStats(edited, restarted, 'math', now, tracking).percentage, 0);
+});
 
 test('timetable reconciliation preserves elapsed history and replaces future snapshots', () => {
   const previous = schedule();

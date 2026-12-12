@@ -2,7 +2,44 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRepository, memoryBackend, timetable } from './helpers/storage.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
+import { copyDay } from '../src/scripts/timetable/model.js';
 import { newAttendance, markClassAttendance, captureAttendanceHistory, getHistoricalClasses, computeSubjectStats } from '../src/scripts/attendance/model.js';
+
+test('copy-day saves preserve elapsed absences through portable restart without a controller handoff', async () => {
+  const now = new Date(2026, 11, 7, 10);
+  const backend = memoryBackend();
+  const store = createSemesterStorage({ backend, now: () => now });
+  await store.prepare();
+  const id = store.read().activeId;
+  const tracking = { startedOn: '2026-12-07', endedOn: '2026-12-07' };
+  await store.setTracking(id, tracking);
+  const scoped = store.stores(id);
+  const before = timetable();
+  before.days.Monday = [{ id: 'original', subjectId: 'subject-1', start: '09:00', end: '10:00' }];
+  before.days.Tuesday = [
+    { id: 'source', subjectId: 'subject-1', start: '09:00', end: '10:00' },
+    { id: 'afternoon', subjectId: 'subject-1', start: '13:00', end: '14:00' },
+  ];
+  await scoped.timetable.save(before);
+  await scoped.attendance.save(markClassAttendance(captureAttendanceHistory(before, null, now, tracking), '2026-12-07', 'original', 'absent', now));
+  for (let repeat = 0; repeat < 3; repeat++) {
+    const edited = (await scoped.timetable.read()).data;
+    copyDay(edited, 'Tuesday', ['Monday']);
+    edited.savedAt = now.toISOString();
+    await scoped.timetable.save(edited);
+    const saved = (await scoped.attendance.read()).data;
+    assert.deepEqual(getHistoricalClasses(saved, '2026-12-07').map(item => item.entry.id), ['original']);
+    assert.equal(computeSubjectStats(edited, saved, 'subject-1', now, tracking).percentage, 0);
+  }
+  const restarted = createSemesterStorage({ backend: memoryBackend(await backend.snapshot()) });
+  await restarted.prepare();
+  const saved = restarted.read().semesters[0];
+  const tomorrow = new Date(2026, 11, 8, 8);
+  const attendance = captureAttendanceHistory(saved.timetable, saved.attendance, tomorrow, tracking);
+  assert.deepEqual(getHistoricalClasses(attendance, '2026-12-07').map(item => item.entry.id), ['original', saved.timetable.days.Monday[1].id]);
+  assert.equal(attendance.records['2026-12-07'].original, 'absent');
+  assert.equal(computeSubjectStats(saved.timetable, attendance, 'subject-1', tomorrow, tracking).total, 2);
+});
 
 test('a timetable save removes future pending classes before a next-day restart', async () => {
   const backend = memoryBackend();

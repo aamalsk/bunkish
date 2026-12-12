@@ -184,7 +184,9 @@ export function captureAttendanceHistory(timetable, attendance, now = new Date()
   for (const date of dates) {
     if (!isTrackingDate(date, tracking)) continue;
     const existing = next.history[date] || [];
-    if (date < today && Object.hasOwn(next.history, date)) continue;
+    // Once captured, elapsed occurrences are immutable. Only the pending
+    // snapshots above may become history; revised slots apply prospectively.
+    if (Object.hasOwn(next.history, date)) continue;
     const day = dayNameFromIso(date);
     // An older timetable revision cannot be recovered from today's schedule.
     const classes = (date >= timetableStart ? timetable.days[day] || [] : []).filter(entry =>
