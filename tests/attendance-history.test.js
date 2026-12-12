@@ -28,6 +28,36 @@ test('historical validation preserves every supported icon in elapsed and pendin
 });
 
 for (const field of ['history', 'historyPending']) {
+  for (const time of ['start', 'end']) {
+    test(`${field} rejects non-string historical ${time} values before consumers split them`, () => {
+      for (const value of [['09:00'], [], null, 900, {}, '24:00', '09:60', '9:00', '09:00\n']) {
+        const attendance = newAttendance('2026-12-02');
+        const item = { entry: schedule().days.Wednesday[0], subject: schedule().subjects[0] };
+        item.entry[time] = value;
+        attendance[field] = { '2026-12-02': [item] };
+        const before = structuredClone(attendance);
+        assert.throws(() => validateAttendance(attendance), /Invalid historical class/);
+        assert.deepEqual(attendance, before);
+      }
+    });
+  }
+
+  test(`${field} rejects malformed snapshot shapes and non-string identifiers`, () => {
+    for (const change of [
+      () => null, () => [], item => ({ ...item, entry: null }), item => ({ ...item, subject: [] }),
+      item => ({ ...item, entry: { ...item.entry, id: 42 } }),
+      item => ({ ...item, entry: { ...item.entry, subjectId: 42 }, subject: { ...item.subject, id: 42 } }),
+      item => ({ ...item, entry: { ...item.entry, start: '10:00', end: '09:00' } }),
+      item => ({ ...item, entry: { ...item.entry, end: item.entry.start } }),
+    ]) {
+      const attendance = newAttendance('2026-12-02');
+      attendance[field] = { '2026-12-02': [change({ entry: schedule().days.Wednesday[0], subject: schedule().subjects[0] })] };
+      const before = structuredClone(attendance);
+      assert.throws(() => validateAttendance(attendance), /Invalid historical class/);
+      assert.deepEqual(attendance, before);
+    }
+  });
+
   test(`${field} rejects unsupported historical icons without changing attendance`, () => {
     // Only inert text and HTML metacharacters, never executable markup.
     for (const icon of ['', 'unknown-icon', `sigma" & < > '`, null, 42, ['sigma'], {}]) {

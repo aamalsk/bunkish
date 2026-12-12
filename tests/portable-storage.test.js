@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRepository, timetable, backupSource } from './helpers/storage.js';
 import { createPortableFiles, parsePortableFiles, digest, json } from '../src/scripts/storage/portable-storage.js';
-import { newAttendance } from '../src/scripts/attendance/model.js';
+import { newAttendance, captureAttendanceHistory, computeSemesterStats } from '../src/scripts/attendance/model.js';
+import { renderManagement } from '../src/scripts/attendance/management-render.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import { memoryBackend } from './helpers/storage.js';
 import { ICONS } from '../src/scripts/timetable/model.js';
@@ -81,6 +82,50 @@ test('checksummed unsupported historical icons are rejected before restore can r
       }
     });
   }
+});
+
+test('checksummed historical time arrays are rejected without replacing usable data', async t => {
+  const source = await memoryRepository();
+  const id = source.read().activeId;
+  await source.stores(id).attendance.save(historicalAttendance());
+  const valid = await source.exportPortableFiles();
+  const backend = memoryBackend(valid);
+  const target = createSemesterStorage({ backend });
+  await target.prepare();
+  const before = target.read();
+  for (const field of ['history', 'historyPending']) {
+    for (const time of ['start', 'end']) {
+      await t.test(`${field}.${time}`, async () => {
+        const invalid = historicalAttendance();
+        const entry = invalid[field]['2026-12-02'][0].entry;
+        entry[time] = [entry[time]];
+        const candidate = await reseal({ ...valid }, `semesters/${id}/attendance.json`, invalid);
+        const original = structuredClone(candidate);
+        await assert.rejects(parsePortableFiles(candidate), /Invalid historical class/);
+        await assert.rejects(createRestoreManager(target, backupSource(candidate)).select(), /Invalid historical class/);
+        assert.deepEqual(target.read(), before);
+        assert.deepEqual(await backend.snapshot(), valid);
+        assert.deepEqual(candidate, original);
+      });
+    }
+  }
+});
+
+test('valid historical boundary times survive portable reopening, rendering and pending capture', async () => {
+  const source = await memoryRepository();
+  const id = source.read().activeId;
+  const attendance = historicalAttendance();
+  Object.assign(attendance.history['2026-12-02'][0].entry, { start: '00:00', end: '00:01' });
+  Object.assign(attendance.historyPending['2026-12-02'][0].entry, { start: '23:58', end: '23:59' });
+  await source.stores(id).attendance.save(attendance);
+  const files = await source.exportPortableFiles();
+  const parsed = await parsePortableFiles(files);
+  assert.deepEqual(parsed.semesters[0].attendance, attendance);
+  assert.deepEqual(await createPortableFiles(parsed), files);
+  assert.doesNotThrow(() => renderManagement(attendance, '2026-12-02'));
+  const completed = captureAttendanceHistory(null, attendance, new Date(2026, 11, 3, 8));
+  assert.equal(completed.history['2026-12-02'].length, 2);
+  assert.equal(computeSemesterStats(null, completed, new Date(2026, 11, 3, 8)).totalDays, 1);
 });
 
 test('the format is separated readable JSON and contains no permission or legacy keys', async () => {

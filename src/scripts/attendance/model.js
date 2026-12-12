@@ -93,9 +93,16 @@ export function validateAttendance(data) {
       parseIsoDate(date);
       if (!Array.isArray(classes)) throw new Error('Invalid historical classes.');
       const ids = new Set();
-      for (const { entry, subject } of classes) {
-        if (!entry?.id || ids.has(entry.id) || !entry.subjectId || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.start)
-          || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.end) || subject?.id !== entry.subjectId
+      for (const item of classes) {
+        if ([item, item?.entry, item?.subject].some(value => !value || typeof value !== 'object' || Array.isArray(value))) {
+          throw new Error('Invalid historical class.');
+        }
+        const { entry, subject } = item;
+        const start = typeof entry.start === 'string' && entry.start.length === 5 ? minutes(entry.start) : NaN;
+        const end = typeof entry.end === 'string' && entry.end.length === 5 ? minutes(entry.end) : NaN;
+        if (typeof entry.id !== 'string' || !entry.id || ids.has(entry.id)
+          || typeof entry.subjectId !== 'string' || !entry.subjectId || subject.id !== entry.subjectId
+          || !Number.isFinite(start) || !Number.isFinite(end) || end <= start
           || typeof subject.name !== 'string' || !ICONS.includes(subject.icon)) throw new Error('Invalid historical class.');
         ids.add(entry.id);
       }

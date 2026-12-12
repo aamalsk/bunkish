@@ -104,17 +104,21 @@
   - **Verification:** See the BUG-005 resolution pass below. Model cases cover subject reassignment, rename/icon changes, subject removal, rescheduling, day removal, future details, copied replacement IDs and next-week IDs. The controller/storage test verifies the rendered card label, current overview, popup subject/time and all four marking statuses against the original subject's statistics; portable restart preserves the displayed/editable subject and absence attribution.
   - **Related / remaining:** BUG-002's regression tests remain passing; elapsed replacement IDs cannot reappear as misleading editable cards. Prior rendering, timetable handoff, transaction/recovery, lifecycle and integrity regressions pass. Unselected findings retain their status/history. No native/device verification or historical data repair is claimed.
 
-## [ ] BUG-006 — Historical time arrays pass portable validation and crash rendering/calculations
+## [x] BUG-006 — Historical time arrays pass portable validation and crash rendering/calculations
 
 - **Classification:** ATTENDANCE_RELIABILITY
 - **Severity:** MEDIUM
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/attendance/model.js:96`; `src/scripts/timetable/model.js:30`; `src/scripts/attendance/model.js:307`.
 - **Issue:** Historical times are regex-tested without requiring strings. JSON arrays containing one valid time pass regex coercion and the full portable parser, but consumers call `.split()` on the original array. A consistently checksummed malformed backup/folder can therefore be accepted and then prevent attendance UI startup or calculations.
 - **Reproduction:** P06 round-trips a historical `start: ['09:00']` through `createPortableFiles`/`parsePortableFiles`; `computeSemesterStats` then throws `TypeError: value.split is not a function`. The rendering path also calls string-only `timeLabel()`.
 - **Suggested fix:** Strictly validate historical entry/subject shapes, string identifiers and time types/ranges before accepting portable data; reject malformed imports without replacing usable data.
+
+- **Attempt 1 — 2026-12-12:** Started at `a52b3a2`, clean. Confirmed regex coercion accepted historical time arrays before string-only statistics/rendering consumers; a synthetic pre-fix probe reproduced `TypeError: value.split is not a function` in both consumers. Permanent regressions failed before production edits. `validateAttendance` now checks snapshot/entry/subject object shapes, nonempty string IDs, exact five-character string times, finite time ranges and end-after-start ordering, reusing `minutes`; BUG-003's icon allowlist is retained. Changes remain in `src/scripts/attendance/model.js` with tests in `tests/attendance-history.test.js` and `tests/portable-storage.test.js`.
+  - **Verification:** See the BUG-006 resolution pass below. Both history collections reject malformed start/end values and shapes without mutating input; checksummed time-array imports cannot reach restore replacement. Valid retired subjects, all supported icons, ordinary/legacy datasets and midnight/end-of-day string times remain compatible; boundary histories round-trip byte-for-byte, render, finish pending capture and calculate correctly.
+  - **Related / remaining:** All previously resolved regressions, including BUG-003, pass. BUG-009's separate date iteration issue remains next in scope; no other finding is closed. Malformed data is rejected, not silently repaired/reset. No physical Android/WebView/SAF verification.
 
 ## [ ] BUG-007 — Integrity failure hides the export controls for retained unsaved changes
 
@@ -229,3 +233,13 @@
   - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **251 passed, 0 failed**, including all previously resolved bug regressions, legacy folder compatibility, integrity and transaction/recovery coverage.
   - `npm run build -- --outDir /tmp/bunkish-bug003-build` and `git diff --check` — passed; final production/test diff reviewed.
 - **Limitations:** Inert model/portable/restore tests and serialized HTML assertions establish the validation and escaping fix. No executable security payloads, real user data, physical Android/WebView rendering, native SAF/provider testing or comprehensive security audit. Valid supported datasets retain their schema and bytes; malformed unsupported-icon data is not repaired automatically.
+
+## Resolution pass — 2026-12-12 — BUG-006
+
+- **Revision / working tree:** Started at `a52b3a2`, clean; code, regressions and report committed together. Existing schema and storage architecture retained.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='non-string historical|malformed snapshot shapes|checksummed historical time arrays|valid historical boundary times' tests/attendance-history.test.js tests/portable-storage.test.js` — before production edits, **10 failing cases plus their portable-test parent (11 failures reported)**; boundary compatibility case passed. Pre-fix synthetic `node --input-type=module` probe also confirmed array acceptance followed by calculation and rendering `TypeError`s.
+  - `node --test --test-isolation=none tests/attendance-history.test.js tests/attendance-model.test.js tests/portable-storage.test.js tests/restore.test.js tests/render-regressions.test.js` — **59 passed, 0 failed**.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **263 passed, 0 failed**, including every previously resolved regression and valid portable/legacy compatibility coverage.
+  - `npm run build -- --outDir /tmp/bunkish-bug006-build` and `git diff --check` — passed; production/test diff reviewed.
+- **Limitations:** Synthetic JSON/model/restore and serialized rendering tests; no real user data, physical Android/WebView, native SAF/provider or APK testing. Shared timetable helpers and unrelated validation behavior were not changed.
