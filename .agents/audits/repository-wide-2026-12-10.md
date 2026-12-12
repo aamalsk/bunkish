@@ -25,18 +25,22 @@
 - No real user data, destructive tests, network services or executable security payloads were used. Denied `.env`, `.env.*` and `.envrc` files were not read. No external dependency-advisory lookup or comprehensive third-party/native-library audit; package/build configuration was reviewed locally.
 - Synthetic interleavings cover selected reproducible races, not every scheduler ordering. Physical power loss, storage exhaustion, provider faults, simultaneous external writers and long-running device performance were not reproduced. SAF's acknowledged lack of atomic compare-and-write remains a platform limitation, not a newly invented finding.
 
-## [ ] BUG-001 — Foreground validation drops a committed timetable update and resurrects removed attendance
+## [x] BUG-001 — Foreground validation drops a committed timetable update and resurrects removed attendance
 
 - **Classification:** ATTENDANCE_RELIABILITY
 - **Severity:** HIGH
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/app.js:189,251`; `src/scripts/attendance/controller.js:269`.
 - **Issue:** Foreground validation pauses attendance while a timetable save can still finish. `setTimetable(saved, committed)` discards the handoff when suspended; resume keeps the old timetable and history. A later capture can overwrite correctly reconciled attendance and restore a deleted class, producing durable incorrect totals.
 - **Reproduction:** P02 holds a timetable save, triggers foreground validation, then releases it: storage/timetable show the renamed subject while attendance still shows the original. P05 removes a future class under the same interleaving: it is absent immediately after commit, then returns in persisted history when the synthetic clock crosses its start.
 - **Suggested fix:** Retain/apply committed snapshots while rendering is paused, or settle saves before pausing and reload controller state before resuming. Verify removal and rescheduling across this interleaving and restart.
 - **Related:** Interaction regression from `394fcd1` against `8173de7`; existing controller regression tests do not combine commit handoff with foreground pause.
+
+- **Attempt 1 — 2026-12-12:** Started at `d4cb6f0`, clean, after BUG-002/BUG-005. Confirmed the suspended guard discarded successful `setTimetable(saved, committed)` handoffs while foreground revalidation waited on the storage queue. Before production edits, permanent integration regressions reproduced stale rename details and durable restoration of removed/rescheduled classes at their old start time. `src/scripts/attendance/controller.js` now accepts committed timetable/history/tracking snapshots while paused, retaining the existing render/capture suspension and destroyed-controller guard. Changes remain with regression coverage in `tests/app-storage-integration.test.js`.
+  - **Verification:** See the BUG-001 resolution pass below. All three interleavings retain the committed snapshot, preserve the original elapsed absence/frozen subject, apply upcoming rename/removal/rescheduling, and recover correct history/totals through a fresh storage session after midnight.
+  - **Related / remaining:** BUG-002 and BUG-005 regressions pass. BUG-008's separate unsubmitted-form loss is unchanged and remains next in scope. No unrelated findings closed; physical Android lifecycle/SAF behavior remains unverified.
 
 ## [x] BUG-002 — Copying today's schedule duplicates already elapsed classes
 
@@ -187,3 +191,13 @@
   - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **228 passed, 0 failed**.
   - `npm run build -- --outDir /tmp/bunkish-bug005-build` and `git diff --check` — passed.
 - **Limitations:** Synthetic DOM/controller and portable storage tests establish identity, marking, restart and regression behavior. Physical Android/WebView layout and native SAF execution were not run; no production native code, dependencies, schemas or storage backends changed. Original audit probes remain historical assertions of defective behavior, not acceptance tests.
+
+## Resolution pass — 2026-12-12 — BUG-001
+
+- **Revision / working tree:** Started at `d4cb6f0`, clean; code, regressions and report committed together using the current AGENTS.md Conventional Commits convention.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='foreground validation retains timetable commits' tests/app-storage-integration.test.js` — before production edits, **3 failing cases** (rename, removal, reschedule; runner reports 4 failures including the parent).
+  - `node --test --test-isolation=none tests/app-storage-integration.test.js tests/attendance-controller.test.js tests/attendance-history.test.js tests/timetable-controller.test.js tests/render-regressions.test.js` — **76 passed, 0 failed**.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **232 passed, 0 failed**, including BUG-002 and BUG-005 regressions, integrity failures and existing transaction/recovery checks.
+  - `npm run build -- --outDir /tmp/bunkish-bug001-build` and `git diff --check` — passed.
+- **Limitations:** Deterministic clock and held-write interleavings execute production app/controllers/storage through DOM/Android bridge doubles. No physical Android/WebView/SAF execution; native code and storage architecture unchanged. Historical audit probes still assert old defects and are not acceptance tests.

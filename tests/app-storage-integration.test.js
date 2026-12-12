@@ -6,7 +6,7 @@ import { fixture, interruptedFiles } from './helpers/android-device.js';
 import { appDom } from './helpers/app-dom.js';
 import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 import { newAttendance, addDaysIso, localDateIso, captureAttendanceHistory,
-  attendanceHistoryDates, computeSubjectStats, computeSemesterStats, markClassAttendance } from '../src/scripts/attendance/model.js';
+  attendanceHistoryDates, computeSubjectStats, computeSemesterStats, markClassAttendance, getHistoricalClasses } from '../src/scripts/attendance/model.js';
 
 register(new URL('./helpers/raw-loader.js', import.meta.url));
 const { startApp } = await import('../src/scripts/app.js');
@@ -86,6 +86,90 @@ test('foreground checks pause cached views until a healthy folder is validated w
   assert.equal(app.semesters.connectionUnavailable, false);
   assert.doesNotMatch(root.querySelector('[data-attendance-content]').textContent, /Checking the data folder/);
   assert.deepEqual(disk.folders.A, before);
+});
+
+test('foreground validation retains timetable commits and their reconciled attendance snapshots', async t => {
+  for (const change of ['rename', 'remove', 'reschedule']) {
+    await t.test(change, async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 2, 8, 30) });
+      const today = '2026-12-02';
+      const { app, disk, root, click } = await boot(t, async ({ store }) => {
+        const id = store.read().activeId;
+        const scoped = store.stores(id);
+        const saved = (await scoped.timetable.read()).data;
+        for (const day of Object.keys(saved.days)) saved.days[day] = [];
+        saved.days.Wednesday = [
+          { id: 'elapsed', subjectId: 'subject-1', start: '08:00', end: '08:15' },
+          { id: 'pending', subjectId: 'subject-1', start: '09:00', end: '10:00' },
+          { id: 'kept', subjectId: 'subject-1', start: '13:00', end: '14:00' },
+        ];
+        saved.savedAt = new Date(2026, 11, 2, 7).toISOString();
+        await store.setTracking(id, { startedOn: today, endedOn: today });
+        await scoped.timetable.save(saved);
+        await scoped.attendance.save(markClassAttendance(captureAttendanceHistory(saved, null), today, 'elapsed', 'absent'));
+      });
+      await click('[data-view="timetable"]');
+      if (change === 'rename') {
+        await click('[data-action="edit-timetable"]');
+        await click('[data-action="menu"]');
+        await click('[data-modal-action="subjects"]');
+        await click('[data-action="edit-subject"]');
+        const form = root.querySelector('[data-form="subject"]');
+        form.querySelector('[name="name"]').value = 'Revised subject';
+        form.querySelector('[name="icon"]').value = 'chart';
+        await form.emit('submit');
+      } else {
+        await click('[data-action="review-day"][data-day="Wednesday"]');
+        await click('[data-action="edit-class"][data-id="pending"]');
+        if (change === 'remove') await click('[data-modal-action="delete-class"]');
+        else {
+          const form = root.querySelector('[data-form="class"]');
+          form.querySelector('[name="subjectId"]').value = 'subject-1';
+          form.querySelector('[name="start"]').value = '11:00';
+          form.querySelector('[name="end"]').value = '12:00';
+          await form.emit('submit');
+        }
+      }
+      await click('[data-action="menu"]');
+      await click('[data-modal-action="review"]');
+      await app.timetable.flushDraft();
+      let release;
+      disk.hooks.apply = () => {
+        if (!release) return new Promise(resolve => { release = resolve; });
+      };
+      const saving = click('[data-action="save"]');
+      await until(() => release);
+      const foreground = root.emit('visibilitychange');
+      assert.match(root.querySelector('[data-attendance-content]').textContent, /Checking the data folder/);
+      release();
+      await Promise.all([saving, foreground]);
+      delete disk.hooks.apply;
+      const committed = app.semesters.read().semesters[0];
+      assert.deepEqual(app.timetable.getSaved(), committed.timetable);
+      await app.attendance.flushHistory();
+      assert.deepEqual(app.semesters.read().semesters[0].attendance, committed.attendance, 'Resumed controller must retain the committed attendance snapshot');
+      if (change === 'rename') {
+        assert.match(root.querySelector('[data-attendance-content]').textContent, /Revised subject/);
+        assert.equal(getHistoricalClasses(committed.attendance, today)[0].subject.name, 'Original', 'BUG-005 elapsed identity stays frozen');
+      }
+      t.mock.timers.setTime(new Date(2026, 11, 2, 9, 30).getTime());
+      await app.attendance.flushHistory();
+      const crossed = app.semesters.read().semesters[0].attendance;
+      const pending = getHistoricalClasses(crossed, today).find(item => item.entry.id === 'pending');
+      if (change === 'rename') assert.equal(pending.subject.name, 'Revised subject');
+      else assert.equal(pending, undefined, 'Removed/rescheduled class must not reappear at its old start time');
+      t.mock.timers.setTime(new Date(2026, 11, 3, 8).getTime());
+      const restarted = disk.session().store;
+      await restarted.prepare();
+      const saved = restarted.read().semesters[0];
+      const history = captureAttendanceHistory(saved.timetable, saved.attendance, new Date(), saved.tracking);
+      const classes = getHistoricalClasses(history, today);
+      assert.deepEqual(classes.map(item => item.entry.id), change === 'remove' ? ['elapsed', 'kept'] : ['elapsed', 'pending', 'kept']);
+      if (change === 'reschedule') assert.equal(classes[1].entry.start, '11:00');
+      assert.equal(classes[0].status, 'absent');
+      assert.equal(computeSubjectStats(saved.timetable, history, 'subject-1', new Date(), saved.tracking).total, change === 'remove' ? 2 : 3);
+    });
+  }
 });
 
 test('foreground detects missing, unexpected and valid externally revised datasets without adopting stale caches', async t => {

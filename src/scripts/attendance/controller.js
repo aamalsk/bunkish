@@ -267,7 +267,9 @@ export function setupAttendance(
     },
     resume() { suspended = false; render(false); scheduleRefresh(); },
     setTimetable(timetable, committed) {
-      if (suspended || destroyed) return;
+      // A save can commit during foreground validation. Keep its atomic
+      // timetable/history handoff even while rendering and capture are paused.
+      if (destroyed || (suspended && !committed)) return;
       if (committed) {
         state.attendance = committed.attendance;
         state.tracking = committed.tracking || null;
