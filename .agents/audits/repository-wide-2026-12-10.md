@@ -79,18 +79,22 @@
 - **Reproduction:** P10 creates two valid 4,096-file datasets with different semester IDs. Production commit stages a tree with 24,576 entries; the modeled native guard rejects both commit and subsequent recovery. Original active files survive, but the app cannot recover/read the folder. This requires a very large dataset (4,093 minimal semesters in the probe).
 - **Suggested fix:** Align file/directory/journal budgets and preflight worst-case transaction capacity before writing a journal. Verify maximum-size folder imports and interrupted restores through native SAF.
 
-## [ ] BUG-005 — Today's class can display one subject while marking attendance for another
+## [x] BUG-005 — Today's class can display one subject while marking attendance for another
 
 - **Classification:** ATTENDANCE_RELIABILITY
 - **Severity:** MEDIUM
-- **Status:** OPEN
+- **Status:** RESOLVED
 - **Confidence:** Confirmed
-- **Attempts:** 0
+- **Attempts:** 1
 - **Location:** `src/scripts/attendance/model.js:193,239,350`; `src/scripts/attendance/controller.js:129`.
 - **Issue:** After an elapsed class is reassigned to a different subject, statistics use its frozen historical subject, while today's card/popup use the revised timetable subject under the same class ID. Marking the displayed subject absent changes the original subject's attendance instead.
 - **Reproduction:** P07 reassigns an elapsed class from Original to Physics. Today's card says Physics; marking it absent gives Original one absence while Physics still has zero total classes.
 - **Suggested fix:** Resolve displayed and editable elapsed occurrences from the same frozen occurrence used for statistics, with revised weekly details applied to future occurrences.
 - **Related:** BUG-002 is a distinct reconciliation problem involving replacement IDs rather than mismatched display identity.
+
+- **Attempt 1 — 2026-12-12:** Started at `e0ebe6e` after verified BUG-002, with a clean working tree. Confirmed the root cause and three failing permanent regressions before production edits: cards/popups and overview selected revised timetable identities while statistics used frozen history. `getTodaySchedule` now combines frozen elapsed occurrences with revised upcoming entries, preferring historical subject/name/icon/time by class ID and excluding retroactive replacements. `selectOverviewTarget` uses that same occurrence selection; `renderAttendance` supplies attendance through a backward-compatible optional argument. Changes remain in `src/scripts/attendance/model.js`, `src/scripts/attendance/render.js`, `tests/attendance-history.test.js` and `tests/attendance-controller.test.js`.
+  - **Verification:** See the BUG-005 resolution pass below. Model cases cover subject reassignment, rename/icon changes, subject removal, rescheduling, day removal, future details, copied replacement IDs and next-week IDs. The controller/storage test verifies the rendered card label, current overview, popup subject/time and all four marking statuses against the original subject's statistics; portable restart preserves the displayed/editable subject and absence attribution.
+  - **Related / remaining:** BUG-002's regression tests remain passing; elapsed replacement IDs cannot reappear as misleading editable cards. Prior rendering, timetable handoff, transaction/recovery, lifecycle and integrity regressions pass. Unselected findings retain their status/history. No native/device verification or historical data repair is claimed.
 
 ## [ ] BUG-006 — Historical time arrays pass portable validation and crash rendering/calculations
 
@@ -173,3 +177,13 @@
   - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **225 passed, 0 failed**, rerun after restoring fixed production code. Includes prior transaction/recovery, integrity, lifecycle and independently numbered rendering-bug regressions.
   - `npm run build -- --outDir /tmp/bunkish-bug002-build` and `git diff --check` — passed.
 - **Limitations:** Deterministic synthetic model, controller and storage tests; no physical device/emulator or native SAF execution. Historical audit probes remain unchanged and assert defective behavior, so are not post-fix acceptance tests. Unselected findings retain their status/history.
+
+## Resolution pass — 2026-12-12 — BUG-005
+
+- **Revision / working tree:** Started at `e0ebe6e`, clean; this fix and report are committed together, after BUG-002.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='frozen elapsed identities|retroactive replacement IDs|historical subject after reassignment' tests/attendance-history.test.js tests/attendance-controller.test.js` — **3 failed before production edits**, demonstrating revised subject/time selection and incorrect replacement IDs.
+  - `node --test --test-isolation=none tests/attendance-history.test.js tests/attendance-model.test.js tests/attendance-controller.test.js tests/semester-storage.test.js tests/file-storage.test.js tests/render-regressions.test.js` — **88 passed, 0 failed**, including BUG-002 regressions and the three new BUG-005 regressions.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **228 passed, 0 failed**.
+  - `npm run build -- --outDir /tmp/bunkish-bug005-build` and `git diff --check` — passed.
+- **Limitations:** Synthetic DOM/controller and portable storage tests establish identity, marking, restart and regression behavior. Physical Android/WebView layout and native SAF execution were not run; no production native code, dependencies, schemas or storage backends changed. Original audit probes remain historical assertions of defective behavior, not acceptance tests.

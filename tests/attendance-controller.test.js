@@ -194,6 +194,56 @@ test('attendance updates overview by clock time and supports popup marking in To
   app.destroy();
 });
 
+test('elapsed cards, overview and popup edits share the historical subject after reassignment and restart', async () => {
+  const now = () => new Date(2026, 11, 2, 10, 30);
+  const backend = memoryBackend();
+  const store = createSemesterStorage({ backend, now });
+  await store.prepare();
+  const id = store.read().activeId;
+  const tracking = { startedOn: '2026-12-02', endedOn: null };
+  await store.setTracking(id, tracking);
+  const scoped = store.stores(id);
+  const previous = sampleTimetable();
+  await scoped.timetable.save(previous);
+  const app = screen({ now, storage: scoped.attendance });
+  try {
+    await app.ready;
+    app.setTimetable(previous);
+    await app.flushHistory();
+    const edited = structuredClone(previous);
+    edited.days.Wednesday[0].subjectId = 's-ec';
+    edited.savedAt = now().toISOString();
+    const committed = await scoped.timetable.save(edited);
+    app.setTimetable(edited, committed);
+    await app.flushHistory();
+    assert.match(app.content.innerHTML, /<h2 id="subject-heading">Business Communication<\/h2>/);
+    assert.match(app.content.innerHTML, /aria-label="Business Communication, 10:00 – 11:00 AM, unverified"/);
+    for (const [status, field] of [['absent', 'absent'], ['cancelled', 'cancelled'], ['verified', 'verified'], ['unverified', 'unverified']]) {
+      await app.click('inspect-class', { id: 'c-bc' });
+      assert.equal(app.dialogTitle.textContent, 'Business Communication');
+      assert.match(app.dialogContent.innerHTML, /10:00 – 11:00 AM/);
+      await app.modal(`mark-${status}`, { id: 'c-bc' });
+      const attendance = (await scoped.attendance.read()).data;
+      assert.equal(computeSubjectStats(edited, attendance, 's-bc', now(), tracking)[field], 1);
+      assert.equal(computeSubjectStats(edited, attendance, 's-ec', now(), tracking).total, 0);
+    }
+    const restarted = createSemesterStorage({ backend: memoryBackend(await backend.snapshot()), now });
+    await restarted.prepare();
+    const reloaded = screen({ now, storage: restarted.stores(id).attendance });
+    try {
+      await reloaded.ready;
+      reloaded.setTimetable((await restarted.stores(id).timetable.read()).data);
+      await reloaded.flushHistory();
+      await reloaded.click('inspect-class', { id: 'c-bc' });
+      assert.equal(reloaded.dialogTitle.textContent, 'Business Communication');
+      await reloaded.modal('mark-absent', { id: 'c-bc' });
+      const attendance = (await restarted.stores(id).attendance.read()).data;
+      assert.equal(computeSubjectStats(edited, attendance, 's-bc', now(), tracking).absent, 1);
+      assert.equal(computeSubjectStats(edited, attendance, 's-ec', now(), tracking).total, 0);
+    } finally { reloaded.destroy(); }
+  } finally { app.destroy(); }
+});
+
 
 test('class cancellation updates the popup and card, survives restart, and can be undone', async () => {
   const storage = memoryStorage();

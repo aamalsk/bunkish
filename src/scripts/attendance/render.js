@@ -147,7 +147,7 @@ export function renderAttendance(
     return `${previewMarkup}${showSetupPrompt ? renderSetupPromptBanner() : ''}`;
   }
 
-  const target = selectOverviewTarget(timetable, now, tracking);
+  const target = selectOverviewTarget(timetable, now, tracking, attendance);
   const todayClasses = getTodaySchedule(timetable, attendance, now, tracking);
   const todayIso = localDateIso(now);
   const dayName = dayNameFromIso(todayIso);

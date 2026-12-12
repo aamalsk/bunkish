@@ -1,4 +1,4 @@
-import { DAYS, minutes, sortClasses } from '../timetable/model.js';
+import { DAYS, minutes } from '../timetable/model.js';
 
 export const ATTENDANCE_SCHEMA_VERSION = 1;
 export const MIN_ATTENDANCE_PERCENT = 75;
@@ -354,38 +354,41 @@ export function getTodaySchedule(timetable, attendance, now = new Date(), tracki
   const todayIso = localDateIso(now);
   if (!isTrackingDate(todayIso, tracking)) return [];
   const dayName = dayNameFromIso(todayIso);
-  const entries = DAYS.includes(dayName) ? sortClasses(timetable.days[dayName] || []) : [];
+  const history = attendance?.history?.[todayIso];
+  const classes = (history || []).map(item => ({
+    ...item, status: resolveClassStatus(item.entry, todayIso, attendance, now),
+  }));
+  const entries = DAYS.includes(dayName) ? timetable.days[dayName] || [] : [];
 
-  return entries.map(entry => {
+  for (const entry of entries) {
+    if (classes.some(item => item.entry.id === entry.id)) continue;
+    const status = resolveClassStatus(entry, todayIso, attendance, now);
+    // A captured day uses the same elapsed identities as statistics. New
+    // timetable entries only describe upcoming occurrences on that day.
+    if (history && status !== 'pending') continue;
     const subject = timetable.subjects.find(item => item.id === entry.subjectId);
-    return {
-      entry,
-      subject,
-      status: resolveClassStatus(entry, todayIso, attendance, now),
-    };
-  });
+    classes.push({ entry, subject, status });
+  }
+  return classes.sort((a, b) => minutes(a.entry.start) - minutes(b.entry.start));
 }
 
-export function selectOverviewTarget(timetable, now = new Date(), tracking = null) {
+export function selectOverviewTarget(timetable, now = new Date(), tracking = null, attendance = null) {
   if (!timetable) return { mode: 'preview' };
   const todayIso = localDateIso(now);
   if (!isTrackingDate(todayIso, tracking)) return { mode: 'semester', status: 'semester' };
-  const dayName = dayNameFromIso(todayIso);
-  const entries = DAYS.includes(dayName) ? sortClasses(timetable.days[dayName] || []) : [];
+  const classes = getTodaySchedule(timetable, attendance, now, tracking);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
-  const current = entries.find(
-    entry => minutes(entry.start) <= nowMinutes && nowMinutes < minutes(entry.end),
+  const current = classes.find(
+    ({ entry }) => minutes(entry.start) <= nowMinutes && nowMinutes < minutes(entry.end),
   );
   if (current) {
-    const subject = timetable.subjects.find(item => item.id === current.subjectId);
-    return { mode: 'subject', status: 'current', entry: current, subject };
+    return { mode: 'subject', status: 'current', entry: current.entry, subject: current.subject };
   }
 
-  const next = entries.find(entry => nowMinutes < minutes(entry.start));
+  const next = classes.find(({ entry }) => nowMinutes < minutes(entry.start));
   if (next) {
-    const subject = timetable.subjects.find(item => item.id === next.subjectId);
-    return { mode: 'subject', status: 'next', entry: next, subject };
+    return { mode: 'subject', status: 'next', entry: next.entry, subject: next.subject };
   }
 
   return { mode: 'semester', status: 'semester' };

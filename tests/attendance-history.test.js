@@ -64,6 +64,49 @@ test('replacement slots with different subjects or past times never invent elaps
   assert.equal(computeSubjectStats(edited, restarted, 'math', now, tracking).percentage, 0);
 });
 
+test('today and its overview use frozen elapsed identities while future classes use revised details', () => {
+  const previous = schedule();
+  const now = new Date(2026, 11, 2, 9, 30);
+  const tracking = { startedOn: '2026-12-02', endedOn: null };
+  const base = captureAttendanceHistory(previous, null, now, tracking);
+  for (const change of ['reassign', 'rename', 'remove-subject', 'reschedule', 'remove-day']) {
+    const edited = structuredClone(previous);
+    edited.subjects.push({ id: 'physics', name: 'Physics', icon: 'code' });
+    edited.days.Wednesday[1].subjectId = 'physics';
+    if (change === 'reassign') edited.days.Wednesday[0].subjectId = 'physics';
+    if (change === 'rename') Object.assign(edited.subjects[0], { name: 'Renamed', icon: 'database' });
+    if (change === 'remove-subject') { edited.subjects.shift(); edited.days.Wednesday.shift(); }
+    if (change === 'reschedule') Object.assign(edited.days.Wednesday[0], { start: '15:00', end: '16:00' });
+    if (change === 'remove-day') edited.days.Wednesday = [];
+    edited.savedAt = now.toISOString();
+    const attendance = reconcileAttendanceHistory(previous, edited, base, now, tracking);
+    const original = structuredClone(attendance);
+    const today = getTodaySchedule(edited, attendance, now, tracking);
+    assert.deepEqual(today[0], { ...base.history['2026-12-02'][0], status: 'unverified' }, change);
+    assert.equal(today.length, change === 'remove-day' ? 1 : 2, change);
+    if (today.length > 1) assert.equal(today[1].subject.id, 'physics', change);
+    const target = selectOverviewTarget(edited, now, tracking, attendance);
+    assert.equal(target.status, 'current', change);
+    assert.deepEqual(target.entry, today[0].entry, change);
+    assert.deepEqual(target.subject, today[0].subject, change);
+    assert.deepEqual(attendance, original, 'Display selection must not mutate history');
+  }
+});
+
+test('today excludes retroactive replacement IDs but displays future replacements and the revised next week', () => {
+  const previous = schedule();
+  const now = new Date(2026, 11, 2, 10);
+  const base = captureAttendanceHistory(previous, null, now);
+  const edited = structuredClone(previous);
+  edited.days.Thursday = edited.days.Wednesday.map(entry => ({ ...entry, id: `source-${entry.id}` }));
+  copyDay(edited, 'Thursday', ['Wednesday']);
+  const attendance = reconcileAttendanceHistory(previous, edited, base, now);
+  assert.deepEqual(getTodaySchedule(edited, attendance, now).map(item => item.entry.id), ['a', edited.days.Wednesday[1].id]);
+  const nextWeek = new Date(2026, 11, 9, 16);
+  const restarted = captureAttendanceHistory(edited, JSON.parse(JSON.stringify(attendance)), nextWeek);
+  assert.deepEqual(getTodaySchedule(edited, restarted, nextWeek).map(item => item.entry.id), edited.days.Wednesday.map(entry => entry.id));
+});
+
 test('timetable reconciliation preserves elapsed history and replaces future snapshots', () => {
   const previous = schedule();
   previous.savedAt = new Date(2026, 10, 25, 8).toISOString();
