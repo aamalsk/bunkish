@@ -7,7 +7,7 @@ export function escapeHtml(value) {
 }
 
 export function icon(name, className = '') {
-  return `<svg class="${className}" aria-hidden="true"><use href="#${name}"/></svg>`;
+  return `<svg class="${escapeHtml(className)}" aria-hidden="true"><use href="#${escapeHtml(name)}"/></svg>`;
 }
 
 function header(title, back = 'back', menu = true) {

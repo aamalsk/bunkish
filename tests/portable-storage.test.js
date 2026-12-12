@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryRepository, timetable } from './helpers/storage.js';
+import { memoryRepository, timetable, backupSource } from './helpers/storage.js';
 import { createPortableFiles, parsePortableFiles, digest, json } from '../src/scripts/storage/portable-storage.js';
 import { newAttendance } from '../src/scripts/attendance/model.js';
 import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import { memoryBackend } from './helpers/storage.js';
+import { ICONS } from '../src/scripts/timetable/model.js';
+import { createRestoreManager } from '../src/scripts/storage/restore.js';
 
 async function files() {
   const store = await memoryRepository();
@@ -18,6 +20,68 @@ async function reseal(source, path, value) {
   source['manifest.json'] = json(manifest);
   return source;
 }
+
+function historicalAttendance(icon = 'sigma') {
+  const attendance = newAttendance('2026-12-02');
+  // Frozen subjects need not exist in the current timetable.
+  const subject = { id: 'retired-subject', name: 'Archived <Math> & "Logic"', icon };
+  attendance.history = { '2026-12-02': [{
+    entry: { id: 'elapsed-old', subjectId: subject.id, start: '09:00', end: '10:00' }, subject,
+  }] };
+  attendance.historyPending = { '2026-12-02': [{
+    entry: { id: 'upcoming-old', subjectId: subject.id, start: '13:00', end: '14:00' }, subject: { ...subject },
+  }] };
+  attendance.records['2026-12-02'] = { 'elapsed-old': 'absent' };
+  return attendance;
+}
+
+test('portable history preserves all supported icons and retired subjects without a format migration', async () => {
+  const store = await memoryRepository();
+  const scoped = store.stores(store.read().activeId);
+  await scoped.timetable.save(timetable());
+  for (const icon of ICONS) {
+    const attendance = historicalAttendance(icon);
+    await scoped.attendance.save(attendance);
+    const source = await store.exportPortableFiles();
+    const parsed = await parsePortableFiles(source);
+    assert.deepEqual(parsed.semesters[0].attendance, attendance);
+    assert.deepEqual(await createPortableFiles(parsed), source, 'Existing valid JSON must round-trip byte-for-byte');
+    const backend = memoryBackend(source);
+    const reopened = createSemesterStorage({ backend });
+    await reopened.prepare();
+    assert.deepEqual(reopened.read().semesters[0].attendance, attendance);
+    assert.deepEqual(await backend.snapshot(), source, 'Opening valid history must not rewrite data');
+  }
+});
+
+test('checksummed unsupported historical icons are rejected before restore can replace active data', async t => {
+  const source = await memoryRepository();
+  const sourceId = source.read().activeId;
+  const attendance = historicalAttendance();
+  await source.stores(sourceId).attendance.save(attendance);
+  const valid = await source.exportPortableFiles();
+  const backend = memoryBackend();
+  const target = createSemesterStorage({ backend });
+  await target.prepare();
+  const before = target.read();
+  const beforeFiles = await backend.snapshot();
+  for (const field of ['history', 'historyPending']) {
+    await t.test(field, async () => {
+      // Inert unsupported names/metacharacters only; no executable markup.
+      for (const icon of ['unknown-icon', `sigma" & < > '`]) {
+        const invalid = structuredClone(attendance);
+        invalid[field]['2026-12-02'][0].subject.icon = icon;
+        const candidate = await reseal({ ...valid }, `semesters/${sourceId}/attendance.json`, invalid);
+        const original = structuredClone(candidate);
+        await assert.rejects(parsePortableFiles(candidate), /Invalid historical class/);
+        await assert.rejects(createRestoreManager(target, backupSource(candidate)).select(), /Invalid historical class/);
+        assert.deepEqual(target.read(), before);
+        assert.deepEqual(await backend.snapshot(), beforeFiles);
+        assert.deepEqual(candidate, original, 'Invalid source bytes must not be sanitized or discarded');
+      }
+    });
+  }
+});
 
 test('the format is separated readable JSON and contains no permission or legacy keys', async () => {
   const source = await files();

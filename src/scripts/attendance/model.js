@@ -1,4 +1,4 @@
-import { DAYS, minutes } from '../timetable/model.js';
+import { DAYS, ICONS, minutes } from '../timetable/model.js';
 
 export const ATTENDANCE_SCHEMA_VERSION = 1;
 export const MIN_ATTENDANCE_PERCENT = 75;
@@ -96,7 +96,7 @@ export function validateAttendance(data) {
       for (const { entry, subject } of classes) {
         if (!entry?.id || ids.has(entry.id) || !entry.subjectId || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.start)
           || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.end) || subject?.id !== entry.subjectId
-          || typeof subject.name !== 'string' || typeof subject.icon !== 'string') throw new Error('Invalid historical class.');
+          || typeof subject.name !== 'string' || !ICONS.includes(subject.icon)) throw new Error('Invalid historical class.');
         ids.add(entry.id);
       }
     }

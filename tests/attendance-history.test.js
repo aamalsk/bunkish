@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DAYS, copyDay } from '../src/scripts/timetable/model.js';
+import { DAYS, ICONS, copyDay } from '../src/scripts/timetable/model.js';
 import { captureAttendanceHistory, reconcileAttendanceHistory, newAttendance, getHistoricalClasses, markClassAttendance,
   computeSubjectStats, computeSemesterStats, attendanceHistoryDates, validateAttendance,
   getTodaySchedule, resolveClassStatus, selectOverviewTarget, validateTracking } from '../src/scripts/attendance/model.js';
@@ -13,6 +13,33 @@ function schedule() {
     { id: 'b', subjectId: 'math', start: '13:00', end: '14:00' },
   ];
   return { days, subjects: [{ id: 'math', name: 'Mathematics', icon: 'sigma' }], savedAt: '2026-12-02T00:00:00Z' };
+}
+
+test('historical validation preserves every supported icon in elapsed and pending snapshots', () => {
+  for (const icon of ICONS) {
+    const attendance = newAttendance('2026-12-02');
+    for (const field of ['history', 'historyPending']) attendance[field] = {
+      '2026-12-02': [{ entry: schedule().days.Wednesday[0], subject: { ...schedule().subjects[0], icon } }],
+    };
+    const before = structuredClone(attendance);
+    assert.equal(validateAttendance(attendance), attendance);
+    assert.deepEqual(attendance, before, 'Valid historical data must not be normalized or rewritten');
+  }
+});
+
+for (const field of ['history', 'historyPending']) {
+  test(`${field} rejects unsupported historical icons without changing attendance`, () => {
+    // Only inert text and HTML metacharacters, never executable markup.
+    for (const icon of ['', 'unknown-icon', `sigma" & < > '`, null, 42, ['sigma'], {}]) {
+      const attendance = newAttendance('2026-12-02');
+      attendance[field] = {
+        '2026-12-02': [{ entry: schedule().days.Wednesday[0], subject: { ...schedule().subjects[0], icon } }],
+      };
+      const before = structuredClone(attendance);
+      assert.throws(() => validateAttendance(attendance), /Invalid historical class/);
+      assert.deepEqual(attendance, before, 'Rejection must preserve the original data');
+    }
+  });
 }
 
 test('repeated same-day copies preserve elapsed absences and only replace future occurrences', () => {

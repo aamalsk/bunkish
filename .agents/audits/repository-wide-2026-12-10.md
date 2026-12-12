@@ -5,7 +5,7 @@
 - **Depth:** Cross-component source review plus synthetic integration, fault, boundary and lifecycle probes. This is broad coverage, not a claim of exhaustive correctness.
 - **Revision / working tree:** `2a2c5a99cfc7bd7de74e274ea3fc1e50b509f251`; tracked and untracked Git status clean at entry. Application code, README and existing tests unchanged; only audit artifacts added under the ignored `.agents/audits/` directory. No commits or pushes.
 - **Skill:** `.agents/skills/bug-audit/.agents/skills/bug-audit/SKILL.md`.
-- **Findings:** BUG-001–BUG-011; 0 Critical, 4 High, 5 Medium, 2 Low. Ten Confirmed; one Suspected security finding. At the initial audit, all were OPEN with zero remediation attempts; subsequent outcomes are recorded below.
+- **Findings:** BUG-001–BUG-011; 0 Critical, 4 High, 5 Medium, 2 Low. At the initial audit, ten were Confirmed and one was a Suspected security finding; all were OPEN with zero remediation attempts. Subsequent evidence and outcomes are recorded below.
 
 ## Coverage, prior findings and evidence
 
@@ -58,18 +58,22 @@
   - **Verification:** See the BUG-002 resolution pass below. Three regressions detect the original defect; repeated copies at/start/after class time preserve absence, totals, percentage and safe leave, while applicable afternoon and next-week replacements still count. Portable storage restart is tested without relying on controller handoff.
   - **Related / remaining:** Existing removal/reschedule/clear, tracking, transaction recovery and rendering regressions pass. BUG-005's separate display/subject mismatch remains for the next requested fix; no other finding is closed. Already corrupted historical duplicates are preserved rather than silently discarded. Physical Android/SAF verification remains unavailable.
 
-## [ ] BUG-003 — Imported historical icons reach HTML without validation or escaping
+## [x] BUG-003 — Imported historical icons reach HTML without validation or escaping
 
 - **Classification:** SECURITY
 - **Severity:** HIGH
-- **Status:** OPEN
-- **Confidence:** Suspected (statically reachable unsafe HTML sink; executable impact not tested)
-- **Attempts:** 0
+- **Status:** RESOLVED
+- **Confidence:** Confirmed (inert regression tests establish invalid icon acceptance and unescaped attribute output; executable impact not tested)
+- **Attempts:** 1
 - **Location:** `src/scripts/attendance/model.js:96`; `src/scripts/attendance/management-render.js:40`; `src/scripts/timetable/render.js:9`.
 - **Issue:** Historical `subject.icon` is accepted as any string, unlike current timetable icons. Portable import calls that validator, and management rendering passes the value into `icon()`, which interpolates it directly into a quoted HTML attribute before assignment to `innerHTML`. A crafted imported dataset could introduce active markup into the app's trusted WebView; access to app data/native capabilities is a potential consequence, not a verified exploit result. Requires opening/restoring attacker-supplied data with consistent checksums.
 - **Reproduction:** Static source-to-sink trace above; no executable payload or exploit reproduction was attempted. Native execution and any additional WebView mitigations remain unverified.
 - **Suggested fix:** Validate historical icons against the supported icon set and escape attribute values in the shared renderer. Add inert rendering/validation tests that ensure imported fields cannot create attributes or elements.
 - **Related:** BUG-006 covers a separate historical-model type-validation failure.
+
+- **Attempt 1 — 2026-12-12:** Started at `bbdd035`, clean, with BUG-001/BUG-002/BUG-005/BUG-008 resolved. Before production edits, safe permanent regressions confirmed that unsupported icons passed historical/portable validation and metacharacters reached shared/management/today icon attributes unescaped. `validateAttendance` now uses the existing `ICONS` allowlist for both `history` and `historyPending`; shared `icon()` applies existing `escapeHtml` to its name and class attributes. Only those validation/rendering expressions changed in production; changes remain with regression tests in `tests/attendance-history.test.js`, `tests/portable-storage.test.js` and `tests/render-regressions.test.js`.
+  - **Verification:** See the BUG-003 resolution pass below. All six supported icons and retired historical subjects remain valid, reopen without writes and round-trip as identical portable JSON. Checksummed unsupported icons are rejected by parsing and restore selection without modifying source bytes or active data. Exact output assertions cover quotes, apostrophes, ampersands and angle brackets in both shared attributes and historical management/today rendering, including calls without prior validation. All inputs were inert; no scripts, event handlers, executable markup or exploit execution were used.
+  - **Related / remaining:** BUG-001/BUG-002/BUG-005/BUG-008 regressions pass. BUG-006's separate historical time/type validation is unchanged and remains OPEN; no other finding is resolved. Unsupported icon data is rejected rather than silently sanitized, migrated or reset. Physical Android/WebView/SAF and executable security impact remain unverified.
 
 ## [ ] BUG-004 — Supported file counts can produce a journal that native recovery cannot read
 
@@ -215,3 +219,13 @@
   - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **242 passed, 0 failed**, including BUG-001, BUG-002 and BUG-005 regression coverage.
   - `npm run build -- --outDir /tmp/bunkish-bug008-build` and `git diff --check` — passed; final production/test diff reviewed.
 - **Limitations:** Production app/controller/storage paths tested with DOM and Android bridge doubles; no physical Android/WebView/SAF, keyboard or rendered-layout testing. No native, dependency, schema or backend changes; no push.
+
+## Resolution pass — 2026-12-12 — BUG-003
+
+- **Revision / working tree:** Started at `bbdd035`, clean; application changes, permanent regressions and report committed together following AGENTS.md. No dependencies, schemas, native code or storage architecture changed; no push.
+- **Tests:**
+  - `node --test --test-isolation=none --test-name-pattern='historical validation preserves|rejects unsupported historical icons|shared icon rendering|historical icons stay escaped|portable history preserves|checksummed unsupported historical icons' tests/attendance-history.test.js tests/render-regressions.test.js tests/portable-storage.test.js` — before production edits, **6 failing cases** plus their portable-test parent (**7 failures** reported); the two compatibility tests passed.
+  - `node --test --test-isolation=none tests/attendance-history.test.js tests/attendance-model.test.js tests/render-regressions.test.js tests/portable-storage.test.js tests/restore.test.js` — **47 passed, 0 failed**.
+  - `npm test` — **24 file-level passes**; `node --test --test-isolation=none` — **251 passed, 0 failed**, including all previously resolved bug regressions, legacy folder compatibility, integrity and transaction/recovery coverage.
+  - `npm run build -- --outDir /tmp/bunkish-bug003-build` and `git diff --check` — passed; final production/test diff reviewed.
+- **Limitations:** Inert model/portable/restore tests and serialized HTML assertions establish the validation and escaping fix. No executable security payloads, real user data, physical Android/WebView rendering, native SAF/provider testing or comprehensive security audit. Valid supported datasets retain their schema and bytes; malformed unsupported-icon data is not repaired automatically.
