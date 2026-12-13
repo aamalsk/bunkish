@@ -39,7 +39,16 @@ test('automatic notification uses the app modal, Android back dismisses it and s
   assert.match(f.root.querySelector('.updater-dialog').textContent, /Update available.*Installed version: 0.1.0/s);
   f.back(); await tick(); assert.equal(f.root.querySelector('.updater-dialog').open, false);
   await f.click('[data-view="settings"]');
+  assert.equal(f.root.querySelector('[data-settings-action="check-updates"]'), null);
+  assert.match(f.root.querySelector('[data-settings-content]').innerHTML, /href="#refresh-ccw-dot"/);
+  await f.click('[data-settings-action="updates"]');
   assert.match(f.root.querySelector('#settings-view').textContent, /Current version0.1.0/);
+  f.back(); await tick();
+  assert.ok(f.root.querySelector('[data-settings-action="updates"]'));
+  await f.click('[data-settings-action="updates"]');
+  await f.click('[data-settings-action="back"]');
+  assert.ok(f.root.querySelector('[data-settings-action="updates"]'));
+  await f.click('[data-settings-action="updates"]');
   assert.equal(f.root.querySelector('[data-settings-action="toggle-updates"]').attributes['aria-checked'], 'true');
   await f.click('[data-settings-action="toggle-updates"]'); assert.equal(f.store.read().settings.automaticallyCheckUpdates, false);
   await f.click('[data-settings-action="check-updates"]');
@@ -76,7 +85,7 @@ test('back during download cancels and ignores late progress', async t => {
 test('manual unavailable releases show an honest error while automatic startup stays quiet', async t => {
   const f = await boot(t, { async fetchLatest() { return { status: 404 }; } });
   await until(() => f.app.updater.state.mode === 'error'); assert.equal(f.app.updater.state.visible, false);
-  await f.click('[data-view="settings"]'); await f.click('[data-settings-action="check-updates"]');
+  await f.click('[data-view="settings"]'); await f.click('[data-settings-action="updates"]'); await f.click('[data-settings-action="check-updates"]');
   assert.match(f.root.querySelector('.updater-dialog').textContent, /Update unavailable.*no public release/s);
 });
 
@@ -108,7 +117,7 @@ test('native updater initialization failure leaves attendance and settings usabl
     backPlugin: { async addListener() { return { remove() {} }; }, async setEnabled() {} } });
   t.after(() => app.destroy());
   assert.ok(app); await tick(); assert.equal(app.updater.state.mode, 'error');
-  await dom.click('[data-view="settings"]'); await dom.click('[data-settings-action="check-updates"]');
+  await dom.click('[data-view="settings"]'); await dom.click('[data-settings-action="updates"]'); await dom.click('[data-settings-action="check-updates"]');
   assert.match(dom.root.querySelector('.updater-dialog').textContent, /Updater unavailable/);
 });
 

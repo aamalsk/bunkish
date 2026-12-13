@@ -1216,8 +1216,10 @@ test('optimistic attendance updates before SAF completes and concurrent updater 
   assert.equal(root.querySelector('[role="switch"]').attributes['aria-checked'], 'true');
   assert.match(root.querySelector('[data-attendance-content]').innerHTML, /100.0%/);
   await click('[data-settings-action="back"]');
+  await click('[data-settings-action="updates"]');
   const updates = click('[data-settings-action="toggle-updates"]');
   await until(() => app.updater.saving);
+  await click('[data-settings-action="back"]');
   await click('[data-settings-action="general"]');
   const third = click('[data-settings-action="toggle-unverified"]');
   assert.match(root.querySelector('[data-attendance-content]').innerHTML, /0.0%/);

@@ -1,13 +1,16 @@
-import { escapeHtml } from '../timetable/render.js';
+import { escapeHtml, icon } from '../timetable/render.js';
 import { formatBytes, renderNotes } from './release.js';
 
 export function updatesSettings(updater, canSave) {
   if (!updater) return '';
-  return `<h3 class="settings-section-heading">App updates</h3><div class="settings-list">
-    <div class="settings-row"><span>Current version</span><span>${escapeHtml(updater.state.version || 'Unavailable')}</span></div>
-    <button class="settings-row" data-settings-action="check-updates" ${updater.active || updater.state.mode === 'checking' ? 'disabled' : ''}>${updater.state.mode === 'checking' ? 'Checking for updates…' : 'Check for updates'}</button>
-    <button class="settings-row" data-settings-action="toggle-updates" role="switch" aria-checked="${updater.enabled}" aria-labelledby="updates-label" aria-describedby="updates-description" ${!canSave || updater.saving || updater.active ? 'disabled' : ''}>
-      <span><span id="updates-label">Automatically check for updates</span><small id="updates-description" class="settings-preference-description">Bunkish checks for updates once every 72 hours when opened.${!canSave ? ' Select a data folder to save this preference.' : ''}</small></span>
+  return `<div class="workflow-heading">
+    <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
+    <h2 data-screen-heading tabindex="-1">App updates</h2>
+  </div><div class="settings-list general-settings-list">
+    <div class="settings-row settings-option"><span class="settings-option-label">${icon('badge-info')}<span>Current version</span></span><span>${escapeHtml(updater.state.version || 'Unavailable')}</span></div>
+    <button class="settings-row settings-option" data-settings-action="check-updates" ${updater.active || updater.state.mode === 'checking' ? 'disabled' : ''}><span class="settings-option-label">${icon('refresh-ccw')}<span>${updater.state.mode === 'checking' ? 'Checking for updates…' : 'Check for updates'}</span></span></button>
+    <button class="settings-row settings-option" data-settings-action="toggle-updates" role="switch" aria-checked="${updater.enabled}" aria-labelledby="updates-label" aria-describedby="updates-description" ${!canSave || updater.saving || updater.active ? 'disabled' : ''}>
+      <span class="settings-option-label">${icon('clock-check')}<span><span id="updates-label">Auto check updates</span><small id="updates-description" class="settings-preference-description">Bunkish checks for updates once every 72 hours when opened.${!canSave ? ' Select a data folder to save this preference.' : ''}</small></span></span>
       <span class="settings-toggle" aria-hidden="true"></span>
     </button></div>`;
 }
