@@ -1279,3 +1279,121 @@ test('relocated Storage shows the accepted folder and creates a validated backup
   await click('[data-settings-action="storage-backup"]');
   assert.equal(root.querySelector('[data-folder-location]').textContent, 'Internal storage / Documents/B');
 });
+
+test('failed Settings mount releases loading guards, clears partial or destroyed controllers, and allows retry', async t => {
+  const { app, root, click } = await boot(t, async ({ store }) => {
+    await store.create('Semester 2');
+  });
+  const [firstId, secondId] = app.semesters.read().semesters.map(item => item.id);
+  const previousAttendance = app.attendance;
+  const previousTimetable = app.timetable;
+  const originalStores = app.semesters.stores.bind(app.semesters);
+  let failSecondMount = true;
+  app.semesters.stores = id => {
+    const stores = originalStores(id);
+    if (id === secondId && failSecondMount) {
+      failSecondMount = false;
+      return {
+        ...stores,
+        get timetable() { throw new Error('Mount setup failed'); },
+      };
+    }
+    return stores;
+  };
+
+  await click(settings);
+  await click('[data-settings-action="semesters"]');
+  await click(`[data-settings-action="switch"][data-id="${secondId}"]`);
+  await tick();
+
+  assert.match(root.querySelector('[data-settings-content]').textContent, /Mount setup failed/);
+  assert.equal(app.attendance, null);
+  assert.equal(app.timetable, null);
+  assert.equal(app.settings.isBusy(), false);
+  assert.equal(root.querySelector('#attendance-view').hidden, true);
+  assert.equal(root.querySelector('#settings-view').hidden, false);
+
+  await click('[data-view="attendance"]');
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Could not load the active semester views/);
+  assert.doesNotMatch(root.querySelector('[data-attendance-content]').textContent, /Business Communication/);
+  await click('[data-view="timetable"]');
+  assert.match(root.querySelector('[data-timetable-content]').textContent, /Could not load the active semester views/);
+  await click('[data-view="management"]');
+  assert.match(root.querySelector('[data-management-content]').textContent, /Could not load the active semester views/);
+
+  root.hidden = true;
+  await root.emit('visibilitychange');
+  root.hidden = false;
+  await root.emit('visibilitychange');
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Could not load the active semester views/);
+
+  await click(settings);
+  await click('[data-settings-action="back"]');
+  await click('[data-settings-action="general"]');
+  await click('[data-settings-action="toggle-unverified"]');
+  assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, false);
+  assert.doesNotMatch(root.querySelector('[data-settings-content]').textContent, /Please wait/);
+  await click('[data-settings-action="back"]');
+  await click('[data-settings-action="semesters"]');
+  await click(`[data-settings-action="switch"][data-id="${firstId}"]`);
+
+  assert.ok(app.attendance && app.attendance !== previousAttendance);
+  assert.ok(app.timetable && app.timetable !== previousTimetable);
+  assert.equal(app.settings.isBusy(), false);
+  await click('[data-view="attendance"]');
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Overall Semester/);
+  await click('[data-view="timetable"]');
+  assert.match(root.querySelector('[data-timetable-content]').textContent, /Monday1 class/);
+  assert.equal(app.timetable.getSaved().subjects[0].name, 'Original');
+});
+
+test('failed forced Settings mount and folder-selection mount keep guards clean for recovery', async t => {
+  t.mock.method(console, 'error', () => {});
+  const { app, disk, root, click } = await boot(t, async ({ store }) => {
+    const id = store.read().activeId;
+    await store.setTracking(id, { startedOn: '2026-12-01', endedOn: '2026-12-05' });
+  });
+  const id = app.semesters.read().activeId;
+  const originalStores = app.semesters.stores.bind(app.semesters);
+  let remainingFailures = 2;
+  app.semesters.stores = targetId => {
+    if (remainingFailures > 0) {
+      remainingFailures--;
+      throw new Error('Forced mount failed');
+    }
+    return originalStores(targetId);
+  };
+
+  await click(settings);
+  await click('[data-settings-action="semesters"]');
+  await click(`[data-settings-action="options"][data-id="${id}"]`);
+  await click('[data-semester-action="confirm-reopen"]');
+  await click('[data-semester-action="reopen"]');
+  await tick();
+
+  assert.equal(app.semesters.read().semesters[0].tracking.endedOn, null);
+  assert.match(root.querySelector('[data-settings-content]').textContent, /Semester reopened\. Restart Bunkish to reload the updated views\./);
+  assert.equal(app.attendance, null);
+  assert.equal(app.timetable, null);
+  assert.equal(app.settings.isBusy(), false);
+
+  await click('[data-settings-action="back"]');
+  await selectFolder(root, click);
+  assert.match(root.querySelector('[data-settings-content]').textContent, /Forced mount failed/);
+  assert.doesNotMatch(root.querySelector('[data-settings-content]').textContent, /finish loading/);
+  assert.equal(app.attendance, null);
+  assert.equal(app.timetable, null);
+  assert.equal(app.settings.isBusy(), false);
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Confirm your data folder/);
+
+  disk.next = 'B';
+  await selectFolder(root, click);
+  assert.ok(app.attendance);
+  assert.ok(app.timetable);
+  assert.equal(app.settings.isBusy(), false);
+  await click('[data-view="attendance"]');
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /Overall Semester/);
+  await click('[data-view="timetable"]');
+  assert.match(root.querySelector('[data-timetable-content]').textContent, /Your unfinished draft has been restored/);
+  assert.equal(app.timetable.getSaved().subjects[0].name, 'Other');
+});

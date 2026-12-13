@@ -39,6 +39,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     let attendance;
     let timetable;
     let mountedId;
+    let hasMountedViews = false;
     let loading = true;
     let currentView = 'attendance';
     let storageRequest = false;
@@ -84,6 +85,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     }
 
     function blockUnconfirmedViews(message = semesters.integrityProblem || 'Confirm your data folder in Settings before viewing attendance or recommendations.', labelText = 'Data folder connection unconfirmed', resetSettings = true) {
+      hasMountedViews = true;
       for (const name of ['attendance', 'management', 'timetable']) {
         const view = document.querySelector(`#${name}-view`);
         const label = view.querySelector('.active-semester-label');
@@ -125,12 +127,11 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         try { await mount(semesters.read().activeId, { force: true }); }
         catch (error) {
           // The connection is already durable. Reload from it if mounting fails.
-          loading = false;
           blockUnconfirmedViews();
           throw error;
         }
         settings.reset();
-        if (startTimetable) await timetable.startSetup({ onlyIfEmpty: true });
+        if (startTimetable) await timetable?.startSetup({ onlyIfEmpty: true });
         return true;
       } catch (error) {
         if (connectionBlocked()) blockUnconfirmedViews();
@@ -141,7 +142,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         if (foregroundPending) await onVisibility();
         if (!connectionBlocked() && timetable === previousTimetable) { previousTimetable?.resume(); previousTimetable?.onNavigate(currentView); }
         if (!connectionBlocked() && attendance === previousAttendance) { previousAttendance?.resume(); previousAttendance?.onNavigate(currentView); }
-        if (!connectionBlocked()) updateLabels();
+        if (!connectionBlocked() && mountedId) updateLabels();
         backNavigation?.sync();
       }
     }
@@ -165,50 +166,84 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     async function mount(id, { force = false } = {}) {
       if (id === mountedId && !force) { updateLabels(); return; }
       loading = true;
-      attendance?.destroy();
-      timetable?.destroy();
-      if (mountedId) {
-        for (const name of ['attendance', 'timetable', 'management']) {
-          const template = document.createElement('template');
-          template.innerHTML = templates[`src/views/${name}.html`];
-          document.querySelector(`#${name}-view`).replaceWith(template.content.firstElementChild);
+      let nextAttendance = null;
+      let nextTimetable = null;
+      try {
+        attendance?.destroy();
+        timetable?.destroy();
+        attendance = null;
+        timetable = null;
+        mountedId = null;
+        if (hasMountedViews) {
+          for (const name of ['attendance', 'timetable', 'management']) {
+            const template = document.createElement('template');
+            template.innerHTML = templates[`src/views/${name}.html`];
+            document.querySelector(`#${name}-view`).replaceWith(template.content.firstElementChild);
+          }
+          navigation?.showView(currentView);
         }
+        hasMountedViews = true;
+        const storage = semesters.stores(id);
+        const current = semesters.read();
+        const retained = unsavedChanges().find(entry => entry.folder && entry.folder === semesters.connectionIdentity
+          && entry.data.datasetId === current.datasetId && entry.baseRevision === current.revision && entry.semesterId === id);
+        nextAttendance = setupAttendance(document, storage.attendance, {
+          retainedAttendance: retained?.changes.attendance,
+          getPreferences: () => settings ? settings.readPreferences() : semesters.read().settings,
+          onOpenTimetable: () => {
+            navigation?.showView('timetable');
+            void timetable?.startSetup();
+          },
+          onBackStateChange: syncUi,
+        });
+        nextTimetable = setupTimetable(document, storage.timetable, {
+          retainedDraft: retained?.changes.draft,
+          onBeforeSetup: async () => {
+            if (semesters.configured) return true;
+            await selectStorage({ startTimetable: true });
+            // Folder selection mounts fresh controllers for the selected dataset.
+            return false;
+          },
+          onChange: (saved, committed) => nextAttendance.setTimetable(saved, committed),
+          onBeforeSave: () => nextAttendance.beginTimetableSave(),
+          onAfterSave: () => nextAttendance.endTimetableSave(),
+          onBackStateChange: syncUi,
+        });
+        const mountedForView = currentView;
+        nextAttendance.onNavigate(mountedForView);
+        nextTimetable.onNavigate(mountedForView);
+        await Promise.all([nextAttendance.ready, nextTimetable.ready]);
+        if (destroyed) {
+          nextAttendance.destroy();
+          nextTimetable.destroy();
+          return;
+        }
+        attendance = nextAttendance;
+        timetable = nextTimetable;
+        mountedId = id;
+        if (currentView !== mountedForView) {
+          attendance.onNavigate(currentView);
+          timetable.onNavigate(currentView);
+        }
+        navigation?.showView(currentView);
+        updateLabels();
+      } catch (error) {
+        nextAttendance?.destroy();
+        nextTimetable?.destroy();
+        attendance = null;
+        timetable = null;
+        mountedId = null;
+        blockUnconfirmedViews(
+          connectionBlocked() ? undefined : 'Could not load the active semester views. Retry in Settings or select your data folder.',
+          connectionBlocked() ? undefined : 'Views unavailable',
+          false,
+        );
+        navigation?.showView(currentView);
+        throw error;
+      } finally {
+        loading = false;
+        backNavigation?.sync();
       }
-      const storage = semesters.stores(id);
-      const current = semesters.read();
-      const retained = unsavedChanges().find(entry => entry.folder && entry.folder === semesters.connectionIdentity
-        && entry.data.datasetId === current.datasetId && entry.baseRevision === current.revision && entry.semesterId === id);
-      const nextAttendance = setupAttendance(document, storage.attendance, {
-        retainedAttendance: retained?.changes.attendance,
-        getPreferences: () => settings ? settings.readPreferences() : semesters.read().settings,
-        onOpenTimetable: () => {
-          navigation?.showView('timetable');
-          void timetable.startSetup();
-        },
-        onBackStateChange: syncUi,
-      });
-      const nextTimetable = setupTimetable(document, storage.timetable, {
-        retainedDraft: retained?.changes.draft,
-        onBeforeSetup: async () => {
-          if (semesters.configured) return true;
-          await selectStorage({ startTimetable: true });
-          // Folder selection mounts fresh controllers for the selected dataset.
-          return false;
-        },
-        onChange: (saved, committed) => nextAttendance.setTimetable(saved, committed),
-        onBeforeSave: () => nextAttendance.beginTimetableSave(),
-        onAfterSave: () => nextAttendance.endTimetableSave(),
-        onBackStateChange: syncUi,
-      });
-      attendance = nextAttendance;
-      timetable = nextTimetable;
-      attendance.onNavigate(currentView);
-      timetable.onNavigate(currentView);
-      navigation?.showView(currentView);
-      await Promise.all([attendance.ready, timetable.ready]);
-      mountedId = id;
-      updateLabels();
-      loading = false;
       if (foregroundPending) await onVisibility();
       backNavigation?.sync();
     }
@@ -218,14 +253,14 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       getUpdater: () => updater,
       restoration,
       onPreferencesChange: () => {
-        if (!connectionBlocked()) attendance.refreshPreferences();
+        if (!connectionBlocked()) attendance?.refreshPreferences();
       },
       onChange: async (id, options) => {
         await mount(id, options);
-        attendance.refreshPreferences();
+        attendance?.refreshPreferences();
       },
-      isBusy: () => validating || storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
-      isPreferenceBusy: () => validating || storageRequest || loading || attendance.isBusy() || timetable.isBusy(),
+      isBusy: () => validating || storageRequest || loading || semesters.isBusy() || Boolean(attendance?.isBusy()) || Boolean(timetable?.isBusy()),
+      isPreferenceBusy: () => validating || storageRequest || loading || Boolean(attendance?.isBusy()) || Boolean(timetable?.isBusy()),
       onReconnect: () => selectStorage(),
       getRecoveryChanges: unsavedChanges,
       onSaveRecovery: async id => {
@@ -255,7 +290,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           save: value => semesters.patchSettings({ automaticallyCheckUpdates: value.automaticallyCheckUpdates }),
         },
         canPresent: () => !document.hidden && !loading && !validating && !storageRequest
-          && !semesters.isBusy() && !attendance.isBusy() && !timetable.isBusy() && !settings.isBusy()
+          && !semesters.isBusy() && !attendance?.isBusy() && !timetable?.isBusy() && !settings.isBusy()
           && ['attendance', 'settings'].includes(currentView)
           && !Array.from(document.querySelectorAll('dialog')).some(item => item.open),
         prepareInstall: async () => {
@@ -263,10 +298,10 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
           await foregroundValidation;
           if (validating || storageRequest || loading || settings.isBusy()) throw new Error('Wait for the current data operation, then download the update again.');
           if (!connectionBlocked()) {
-            await timetable.flushDraft();
-            await attendance.flushHistory();
+            await timetable?.flushDraft();
+            await attendance?.flushHistory();
           }
-          if (semesters.isBusy() || attendance.isBusy() || timetable.isBusy() || unsavedChanges().length) {
+          if (semesters.isBusy() || attendance?.isBusy() || timetable?.isBusy() || unsavedChanges().length) {
             throw new Error('Save or resolve pending data changes before installing an update.');
           }
         },
@@ -280,7 +315,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     }
     navigation = setupNavigation(document, window, name => {
       currentView = name;
-      if (!connectionBlocked()) { timetable.onNavigate(name); attendance.onNavigate(name); }
+      if (!connectionBlocked()) { timetable?.onNavigate(name); attendance?.onNavigate(name); }
       settings.onNavigate(name);
       if (name === 'settings') settings.refresh();
       updater?.wake();
@@ -290,12 +325,12 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       plugin: backPlugin,
       overlay: { isOpen: () => Boolean(updater?.state.visible), handleBack: () => updater?.handleBack() },
       getCurrentView: () => currentView,
-      isBusy: () => validating || storageRequest || (semesters.isBusy() && !(currentView === 'settings' && settings.isSavingPreferences())) || timetable.isBusy() || attendance.isBusy(),
+      isBusy: () => validating || storageRequest || loading || (semesters.isBusy() && !(currentView === 'settings' && settings.isSavingPreferences())) || Boolean(timetable?.isBusy()) || Boolean(attendance?.isBusy()),
       onBusyBack: () => {
         if (storageRequest) { cancelStorage?.(); return; }
         if (connectionBlocked()) { navigation.showView('settings'); return; }
-        void timetable.flushDraft().catch(() => navigation.showView('timetable'));
-        void attendance.flushHistory().catch(() => navigation.showView('attendance'));
+        void timetable?.flushDraft().catch(() => navigation.showView('timetable'));
+        void attendance?.flushHistory().catch(() => navigation.showView('attendance'));
       },
       showRootView: () => navigation.showView('attendance'),
       handlers: {
@@ -314,7 +349,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       if (document.hidden) {
         updater?.background();
         backgroundVersion++;
-        if (!storageRequest && !connectionBlocked()) void timetable.flushDraft().catch(() => {});
+        if (!storageRequest && !connectionBlocked()) void timetable?.flushDraft().catch(() => {});
         return;
       }
       if (connectionBlocked() || !semesters.configured) { updater?.foreground(); return; }
@@ -322,8 +357,8 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       foregroundPending = false;
       retainUnsaved();
       validating = true;
-      timetable.pause();
-      attendance.pause();
+      timetable?.pause();
+      attendance?.pause();
       blockUnconfirmedViews('Checking the data folder. Attendance and recommendations are paused until validation finishes.', 'Checking dataset…', false);
       try {
         let checkedVersion;
@@ -336,11 +371,19 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       finally {
         validating = false;
         if (!destroyed && !document.hidden && !connectionBlocked()) {
-          timetable.resume();
-          attendance.resume();
-          timetable.onNavigate(currentView);
-          attendance.onNavigate(currentView);
-          updateLabels();
+          if (mountedId) {
+            timetable?.resume();
+            attendance?.resume();
+            timetable?.onNavigate(currentView);
+            attendance?.onNavigate(currentView);
+            updateLabels();
+          } else {
+            blockUnconfirmedViews(
+              'Could not load the active semester views. Retry in Settings or select your data folder.',
+              'Views unavailable',
+              false,
+            );
+          }
           settings.refresh();
         }
         if (!destroyed) { backNavigation.sync(); updater?.foreground(); }
@@ -355,7 +398,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     updater?.foreground();
     return { semesters, selectStorage, navigation, updater, get settings() { return settings; }, get timetable() { return timetable; }, get attendance() { return attendance; },
       recoveryChanges: unsavedChanges,
-      destroy() { destroyed = true; updater?.destroy(); updaterDialog?.destroy(); removeIntegrityListener?.(); attendance.destroy(); timetable.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); document.removeEventListener('click', wakeUpdater); document.removeEventListener('close', wakeUpdater, true); } };
+      destroy() { destroyed = true; updater?.destroy(); updaterDialog?.destroy(); removeIntegrityListener?.(); attendance?.destroy(); timetable?.destroy(); settings.destroy(); backNavigation.destroy(); document.removeEventListener('visibilitychange', onVisibility); document.removeEventListener('click', wakeUpdater); document.removeEventListener('close', wakeUpdater, true); } };
   } catch (error) {
     status.textContent = `Bunkish could not load. ${error.message} Existing data was preserved.`;
     status.setAttribute('role', 'alert');
