@@ -1,5 +1,6 @@
 ext {
-    minSdkVersion = 24
+    // Temporary v0.1.0 public-beta minimum; Android 7–9 support awaits BUG-001.
+    minSdkVersion = 29
     compileSdkVersion = 36
     targetSdkVersion = 36
     androidxActivityVersion = '1.11.0'
