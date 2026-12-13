@@ -31,7 +31,12 @@ export async function openStorage(root, status, storage, {
   const recoveryLabel = storage.connectionIdentity?.replace(/^com\.android\.externalstorage\.documents:/, '') || 'the connected folder';
   notice.setAttribute('role', 'status');
   notice.textContent = prompt && storage.configured ? `Connected folder: ${recoveryLabel}. Selecting another folder does not restore or repair it.` : prompt ? '' : status.textContent;
-  panel.append(title, description, location, notice);
+  const progress = root.createElement('div');
+  progress.className = 'storage-setup-progress';
+  progress.setAttribute('role', 'progressbar');
+  progress.setAttribute('aria-label', 'Preparing your storage');
+  progress.hidden = true;
+  panel.append(title, description, location, notice, progress);
   shell.append(panel);
   const restoration = createRestoreManager(storage, source);
   return new Promise(resolve => {
@@ -86,7 +91,7 @@ export async function openStorage(root, status, storage, {
       selectionDialog.addEventListener('cancel', event => { event.preventDefault(); cancel(); });
       selectionDialog.showModal?.();
     }
-    function button(label, operation, { recovery = false, selectedRecovery = false, target = panel, cancelAction = false } = {}) {
+    function button(label, operation, { recovery = false, selectedRecovery = false, target = panel, cancelAction = false, preparing = false } = {}) {
       const element = root.createElement('button');
       element.className = 'outline-button';
       element.textContent = label;
@@ -96,6 +101,15 @@ export async function openStorage(root, status, storage, {
         if (recovery && (!allowRecovery || selectionAttempted || storage.connectionUncertain || storage.connectionVersion !== recoveryVersion)) return;
         busy = true;
         buttons.forEach(button => { button.disabled = true; });
+        const previousNotice = notice.textContent;
+        const preparingMessage = 'Setting up your data folder and checking files…';
+        if (preparing) {
+          title.textContent = 'Preparing your storage';
+          description.hidden = true;
+          location.hidden = true;
+          notice.textContent = preparingMessage;
+          progress.hidden = false;
+        }
         try {
           if (await operation() === false) return;
           finish(true);
@@ -106,7 +120,17 @@ export async function openStorage(root, status, storage, {
           status.textContent = message;
           showSelectionRecovery();
         }
-        finally { busy = false; buttons.forEach(button => { button.disabled = false; }); }
+        finally {
+          if (preparing) {
+            progress.hidden = true;
+            title.textContent = 'Choose your Bunkish folder';
+            description.hidden = false;
+            location.hidden = false;
+            if (notice.textContent === preparingMessage) notice.textContent = previousNotice;
+          }
+          busy = false;
+          buttons.forEach(button => { button.disabled = false; });
+        }
       };
       element.addEventListener('click', act);
       if (cancelAction) cancelRecovery = act;
@@ -124,7 +148,7 @@ export async function openStorage(root, status, storage, {
       recoveryButtons.forEach(button => { button.hidden = true; });
       if (connectedRecovery) connectedRecovery.hidden = true;
       return storage.connect({ existingOnly });
-    });
+    }, { preparing: true });
     if (prompt && !storage.connectionUncertain && (storage.configured || storage.connectionUnavailable)) {
       connectedRecovery = button('Recovery for connected folder', async () => {
         if (selectionAttempted || storage.connectionUncertain || storage.connectionVersion !== recoveryVersion) return false;
@@ -134,7 +158,7 @@ export async function openStorage(root, status, storage, {
         return false;
       });
     }
-    button('Retry folder access', () => storage.reload ? storage.reload() : storage.prepare(), { recovery: true });
+    button('Retry folder access', () => storage.reload ? storage.reload() : storage.prepare(), { recovery: true, preparing: true });
     button('Recover interrupted operation', async () => {
       if (!root.defaultView.confirm(`Recover ${recoveryLabel} using verified originals? Close other apps editing this folder first. A damaged or incomplete transaction will be rolled back and changes from that operation will be lost. If originals cannot be verified, nothing will be overwritten.`)) return false;
       await storage.recover();

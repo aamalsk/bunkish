@@ -548,6 +548,7 @@ test('Settings folder selection and fresh-install Add Timetable recover the sele
     const dialog = root.querySelector('[data-selection-recovery]');
     assert.equal(dialog.open, true);
     assert.match(dialog.textContent, /B contains an interrupted operation/);
+    assert.equal(root.querySelector('.storage-setup').querySelector('[role="progressbar"]').hidden, true);
     assert.deepEqual(app.semesters.read(), previousData);
     assert.equal(disk.reference, fresh ? null : 'A');
     await dialog.querySelectorAll('button').find(button => button.textContent === 'Recover data').emit('click');
@@ -970,6 +971,9 @@ test('pending activation cannot display old recommendations while the native rep
   await click(settings);
   const opening = selectFolder(root, click);
   await until(() => activating);
+  const setup = root.querySelector('.storage-setup');
+  assert.equal(setup.querySelector('[role="progressbar"]').hidden, false);
+  assert.match(setup.querySelector('[role="status"]').textContent, /Setting up your data folder and checking files…/);
   await click('[data-view="attendance"]');
   assert.match(root.querySelector('[data-attendance-content]').textContent, /paused until it finishes/);
   assert.doesNotMatch(root.querySelector('[data-attendance-content]').innerHTML, /percentage|safe-badge/);
