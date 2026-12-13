@@ -126,6 +126,16 @@ export function resolveClassStatus(entry, dateIso, attendance, now = new Date(),
   return nowMinutes >= minutes(entry.start) ? 'unverified' : 'pending';
 }
 
+function prunePendingDay(history, dateIso, attendance, now, { keepEmpty = true, classId = null } = {}) {
+  const classes = history?.[dateIso];
+  if (!classes) return;
+  const kept = classes.filter(item => (classId && item.entry.id !== classId)
+    || resolveClassStatus(item.entry, dateIso, attendance, now) !== 'pending');
+  if (kept.length === classes.length) return;
+  if (kept.length || (keepEmpty && dateIso <= localDateIso(now))) history[dateIso] = kept;
+  else delete history[dateIso];
+}
+
 export function markClassAttendance(attendance, dateIso, classId, status, now = new Date()) {
   parseIsoDate(dateIso);
   if (typeof classId !== 'string' || !classId) throw new Error('Invalid class identifier.');
@@ -133,9 +143,14 @@ export function markClassAttendance(attendance, dateIso, classId, status, now = 
   if (dateIso < next.startedOn) next.startedOn = dateIso;
   next.records[dateIso] ??= {};
 
-  if (status === 'unverified' && (!next.history || next.history[dateIso]?.some(item => item.entry.id === classId))) {
+  if (status === 'unverified' && (
+    !next.history
+    || next.history[dateIso]?.some(item => item.entry.id === classId)
+    || next.historyPending?.[dateIso]?.some(item => item.entry.id === classId)
+  )) {
     delete next.records[dateIso][classId];
     if (!Object.keys(next.records[dateIso]).length) delete next.records[dateIso];
+    prunePendingDay(next.history, dateIso, next, now, { classId });
   } else {
     if (!ATTENDANCE_STATUSES.includes(status)) throw new Error('Unsupported attendance status.');
     next.records[dateIso][classId] = status;
@@ -168,10 +183,18 @@ function listTrackedDates(timetable, attendance, now, tracking) {
 
 // Freeze elapsed classes before a timetable can change.
 export function captureAttendanceHistory(timetable, attendance, now = new Date(), tracking = null) {
-  if (!timetable && !attendance?.historyPending) return attendance;
+  const hasPendingHistory = Object.entries(attendance?.history || {}).some(
+    ([date, classes]) => isTrackingDate(date, tracking)
+      && classes.some(item => resolveClassStatus(item.entry, date, attendance, now) === 'pending'),
+  );
+  if (!timetable && !attendance?.historyPending && !hasPendingHistory) return attendance;
   const next = cloneAttendance(attendance || newAttendance(tracking?.startedOn || getStartedOn(timetable, attendance, localDateIso(now))));
   next.history ??= {};
   next.historyPending ??= {};
+  for (const date of Object.keys(next.history)) {
+    if (!isTrackingDate(date, tracking)) continue;
+    prunePendingDay(next.history, date, next, now, { keepEmpty: Boolean(timetable) });
+  }
   // Finish a previously captured day's automatic attendance even if the app was closed.
   for (const [date, classes] of Object.entries(next.historyPending)) {
     if (!isTrackingDate(date, tracking)) continue;
@@ -235,9 +258,12 @@ export function attendanceHistoryDates(attendance) {
   ])].sort();
 }
 
-export function getHistoricalClasses(attendance, date) {
+export function getHistoricalClasses(attendance, date, now = new Date()) {
   const classes = (attendance?.history?.[date] || []).map(item => ({
-    ...item, status: attendance.records[date]?.[item.entry.id] || 'unverified',
+    ...item,
+    status: item.entry?.start
+      ? resolveClassStatus(item.entry, date, attendance, now)
+      : (attendance?.records?.[date]?.[item.entry.id] || 'unverified'),
   }));
   // Keep overrides visible after their timetable entry has been removed.
   for (const [id, status] of Object.entries(attendance?.records?.[date] || {})) {

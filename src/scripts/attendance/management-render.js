@@ -6,7 +6,7 @@ export function historyMonths(attendance) {
   return [...new Set(attendanceHistoryDates(attendance).map(date => date.slice(0, 7)))];
 }
 
-export function renderManagement(attendance, selectedDate, tracking = null) {
+export function renderManagement(attendance, selectedDate, tracking = null, now = new Date()) {
   const dates = attendanceHistoryDates(attendance);
   if (!dates.length) return '<h2 class="timetable-title">Attendance Management</h2><p class="empty-day">No attendance history yet for this semester. Your classes will appear here once attendance is recorded.</p>';
   const selected = dates.includes(selectedDate) ? selectedDate : dates.at(-1);
@@ -16,7 +16,7 @@ export function renderManagement(attendance, selectedDate, tracking = null) {
   const first = parseIsoDate(`${month}-01`);
   const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const label = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const classes = getHistoricalClasses(attendance, selected);
+  const classes = getHistoricalClasses(attendance, selected, now);
   return `<h2 class="timetable-title">Attendance Management</h2>
     <section class="history-calendar" aria-label="Attendance calendar">
       <div class="history-navigation">

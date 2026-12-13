@@ -435,3 +435,113 @@ test('tracking validation rejects invalid dates and inverted ranges', () => {
     { startedOn: '2026-12-02' }, { startedOn: '2026-12-02', endedOn: '2026-12-01' },
     { startedOn: '2026-12-02', endedOn: 'invalid' }]) assert.throws(() => validateTracking(value));
 });
+
+test('resetting a prematurely marked upcoming class restores pending state across views and crosses start time', () => {
+  const tracking = { startedOn: '2026-12-02', endedOn: null };
+  const morning = new Date(2026, 11, 2, 9, 30); // a (09:00) elapsed, b (13:00) pending
+  const resetAt = new Date(2026, 11, 2, 9, 40);
+  const startedAt = new Date(2026, 11, 2, 13, 0);
+
+  for (const status of ['verified', 'absent', 'cancelled']) {
+    const timetable = schedule();
+    let attendance = captureAttendanceHistory(timetable, null, morning, tracking);
+    attendance = markClassAttendance(attendance, '2026-12-02', 'b', status, morning);
+    attendance = captureAttendanceHistory(timetable, attendance, morning, tracking);
+    assert.deepEqual(getHistoricalClasses(attendance, '2026-12-02', morning).map(item => [item.entry.id, item.status]),
+      [['a', 'unverified'], ['b', status]], status);
+
+    attendance = markClassAttendance(attendance, '2026-12-02', 'b', 'unverified', resetAt);
+    attendance = captureAttendanceHistory(timetable, attendance, resetAt, tracking);
+    assert.equal(attendance.records['2026-12-02'], undefined, status);
+    assert.deepEqual(attendance.history['2026-12-02'].map(item => item.entry.id), ['a'], status);
+    assert.deepEqual(attendance.historyPending['2026-12-02'].map(item => item.entry.id), ['b'], status);
+    assert.deepEqual(getTodaySchedule(timetable, attendance, resetAt, tracking).map(item => [item.entry.id, item.status]),
+      [['a', 'unverified'], ['b', 'pending']], status);
+    assert.deepEqual(getHistoricalClasses(attendance, '2026-12-02', resetAt).map(item => [item.entry.id, item.status]),
+      [['a', 'unverified']], status);
+    assert.equal(computeSubjectStats(timetable, attendance, 'math', resetAt, tracking).total, 1, status);
+
+    const matured = captureAttendanceHistory(timetable, JSON.parse(JSON.stringify(attendance)), startedAt, tracking);
+    assert.deepEqual(getTodaySchedule(timetable, matured, startedAt, tracking).map(item => [item.entry.id, item.status]),
+      [['a', 'unverified'], ['b', 'unverified']], status);
+    assert.deepEqual(getHistoricalClasses(matured, '2026-12-02', startedAt).map(item => [item.entry.id, item.status]),
+      [['a', 'unverified'], ['b', 'unverified']], status);
+    assert.equal(matured.historyPending['2026-12-02'], undefined, status);
+  }
+
+  // Single upcoming class day leaves no history dates once reset before start time.
+  const single = schedule();
+  single.days.Wednesday = [single.days.Wednesday[1]];
+  let singleAtt = captureAttendanceHistory(single, null, morning, tracking);
+  singleAtt = captureAttendanceHistory(single, markClassAttendance(singleAtt, '2026-12-02', 'b', 'verified', morning), morning, tracking);
+  assert.deepEqual(attendanceHistoryDates(singleAtt), ['2026-12-02']);
+  singleAtt = captureAttendanceHistory(single, markClassAttendance(singleAtt, '2026-12-02', 'b', 'unverified', resetAt), resetAt, tracking);
+  assert.deepEqual(attendanceHistoryDates(singleAtt), []);
+  assert.deepEqual(getHistoricalClasses(singleAtt, '2026-12-02', resetAt), []);
+
+  // Legacy unpruned pre-start entry in history still reports Pending rather than Unverified.
+  const legacy = newAttendance('2026-12-02');
+  legacy.history = { '2026-12-02': [{ entry: schedule().days.Wednesday[1], subject: schedule().subjects[0] }] };
+  assert.equal(getHistoricalClasses(legacy, '2026-12-02', resetAt)[0].status, 'pending');
+  assert.match(renderManagement(legacy, '2026-12-02', tracking, resetAt), /Pending/);
+  assert.doesNotMatch(renderManagement(legacy, '2026-12-02', tracking, resetAt), /Unverified/);
+});
+
+test('pre-start removal or rescheduling after reset leaves no ghost occurrence while elapsed and marked classes stay immutable', () => {
+  const tracking = { startedOn: '2026-12-02', endedOn: null };
+  const at0930 = new Date(2026, 11, 2, 9, 30);
+  const at0935 = new Date(2026, 11, 2, 9, 35);
+  const at0940 = new Date(2026, 11, 2, 9, 40);
+  const at1305 = new Date(2026, 11, 2, 13, 5);
+  const at1500 = new Date(2026, 11, 2, 15, 0);
+
+  // 1. Pre-start mark -> reset -> remove before 13:00 -> no ghost at 13:05.
+  const previous = schedule();
+  let removedAtt = captureAttendanceHistory(previous, null, at0930, tracking);
+  removedAtt = captureAttendanceHistory(previous, markClassAttendance(removedAtt, '2026-12-02', 'b', 'verified', at0930), at0930, tracking);
+  removedAtt = captureAttendanceHistory(previous, markClassAttendance(removedAtt, '2026-12-02', 'b', 'unverified', at0935), at0935, tracking);
+  const withoutB = structuredClone(previous);
+  withoutB.days.Wednesday = [withoutB.days.Wednesday[0]];
+  withoutB.savedAt = at0940.toISOString();
+  removedAtt = reconcileAttendanceHistory(previous, withoutB, removedAtt, at0940, tracking);
+  const afterOldStart = captureAttendanceHistory(withoutB, JSON.parse(JSON.stringify(removedAtt)), at1305, tracking);
+  assert.deepEqual(getTodaySchedule(withoutB, afterOldStart, at1305, tracking).map(item => item.entry.id), ['a']);
+  assert.deepEqual(getHistoricalClasses(afterOldStart, '2026-12-02', at1305).map(item => item.entry.id), ['a']);
+  assert.equal(computeSubjectStats(withoutB, afterOldStart, 'math', at1305, tracking).total, 1);
+
+  // 2. Pre-start mark -> reset -> reschedule 13:00 to 15:00 -> pending at 13:05, unverified at 15:00.
+  let movedAtt = captureAttendanceHistory(previous, null, at0930, tracking);
+  movedAtt = captureAttendanceHistory(previous, markClassAttendance(movedAtt, '2026-12-02', 'b', 'absent', at0930), at0930, tracking);
+  movedAtt = captureAttendanceHistory(previous, markClassAttendance(movedAtt, '2026-12-02', 'b', 'unverified', at0935), at0935, tracking);
+  const moved = structuredClone(previous);
+  Object.assign(moved.days.Wednesday[1], { start: '15:00', end: '16:00' });
+  moved.savedAt = at0940.toISOString();
+  movedAtt = reconcileAttendanceHistory(previous, moved, movedAtt, at0940, tracking);
+  const atOld = captureAttendanceHistory(moved, JSON.parse(JSON.stringify(movedAtt)), at1305, tracking);
+  assert.deepEqual(getTodaySchedule(moved, atOld, at1305, tracking).map(item => [item.entry.id, item.entry.start, item.status]),
+    [['a', '09:00', 'unverified'], ['b', '15:00', 'pending']]);
+  assert.deepEqual(getHistoricalClasses(atOld, '2026-12-02', at1305).map(item => item.entry.id), ['a']);
+  assert.equal(computeSubjectStats(moved, atOld, 'math', at1305, tracking).total, 1);
+  const atNew = captureAttendanceHistory(moved, JSON.parse(JSON.stringify(atOld)), at1500, tracking);
+  assert.deepEqual(getHistoricalClasses(atNew, '2026-12-02', at1500).map(item => [item.entry.id, item.entry.start, item.status]),
+    [['a', '09:00', 'unverified'], ['b', '15:00', 'unverified']]);
+  assert.equal(computeSubjectStats(moved, atNew, 'math', at1500, tracking).total, 2);
+
+  // 3. Explicitly marked upcoming class stays immutable through removal unless reset before start.
+  let markedAtt = captureAttendanceHistory(previous, null, at0930, tracking);
+  markedAtt = captureAttendanceHistory(previous, markClassAttendance(markedAtt, '2026-12-02', 'b', 'verified', at0930), at0930, tracking);
+  const keptMarked = reconcileAttendanceHistory(previous, withoutB, markedAtt, at0940, tracking);
+  assert.deepEqual(getHistoricalClasses(keptMarked, '2026-12-02', at0940).map(item => [item.entry.id, item.status]),
+    [['a', 'unverified'], ['b', 'verified']]);
+
+  // 4. Genuinely elapsed class (a at 09:00) stays immutable when reset after start time and then removed.
+  let elapsedAtt = captureAttendanceHistory(previous, null, at0930, tracking);
+  elapsedAtt = captureAttendanceHistory(previous, markClassAttendance(elapsedAtt, '2026-12-02', 'a', 'absent', at0930), at0930, tracking);
+  elapsedAtt = captureAttendanceHistory(previous, markClassAttendance(elapsedAtt, '2026-12-02', 'a', 'unverified', at0935), at0935, tracking);
+  const withoutA = structuredClone(previous);
+  withoutA.days.Wednesday = [withoutA.days.Wednesday[1]];
+  withoutA.savedAt = at0940.toISOString();
+  elapsedAtt = reconcileAttendanceHistory(previous, withoutA, elapsedAtt, at0940, tracking);
+  assert.deepEqual(getHistoricalClasses(elapsedAtt, '2026-12-02', at0940).map(item => [item.entry.id, item.status]),
+    [['a', 'unverified']]);
+});

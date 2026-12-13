@@ -518,3 +518,64 @@ test('preference refresh updates overview and open subject statistics without wr
   assert.deepEqual(await storage.read(), before);
   app.destroy();
 });
+
+test('resetting a prematurely marked upcoming class updates Preview, Management, popup and survives start-time crossing and removal', async () => {
+  let currentNow = new Date(2026, 11, 2, 10, 30); // c-bc (10:00) elapsed; c-ec (11:10) and c-fp (12:20) pending
+  const store = createSemesterStorage({ backend: memoryBackend(), now: () => currentNow });
+  await store.prepare();
+  const id = store.read().activeId;
+  await store.setTracking(id, { startedOn: '2026-12-02', endedOn: null });
+  const scoped = store.stores(id);
+  const previous = sampleTimetable();
+  await scoped.timetable.save(previous);
+  const app = screen({ now: () => currentNow, storage: scoped.attendance });
+  try {
+    await app.ready;
+    app.setTimetable(previous);
+    await app.flushHistory();
+
+    // Mark upcoming Economics (11:10) prematurely at 10:30.
+    await app.click('inspect-class', { id: 'c-ec' });
+    await app.modal('mark-verified', { id: 'c-ec' });
+    assert.match(app.content.innerHTML, /aria-label="Economics, 11:10 AM – 12:10 PM, verified"/);
+    app.onNavigate('management');
+    assert.match(app.historyContent.innerHTML, /data-id="c-ec"[^>]*>.*?Marked<\/span>/s);
+
+    // Reset it to unverified from Management before 11:10.
+    await app.history('inspect', { date: '2026-12-02', id: 'c-ec' });
+    await app.historyModal('unverified', 'c-ec');
+    assert.doesNotMatch(app.historyContent.innerHTML, /Economics/);
+    assert.match(app.historyContent.innerHTML, /Business Communication.*Unverified/s);
+    app.onNavigate('attendance');
+    assert.match(app.content.innerHTML, /aria-label="Economics, 11:10 AM – 12:10 PM, pending"/);
+    await app.click('inspect-class', { id: 'c-ec' });
+    assert.match(app.dialogContent.innerHTML, /Upcoming today/);
+    assert.doesNotMatch(app.dialogContent.innerHTML, /Reset to Unverified/);
+    app.handleBack();
+
+    // Mark Fundamentals of programming (12:20) prematurely, reset it, then remove it from timetable before 12:20.
+    await app.click('inspect-class', { id: 'c-fp' });
+    await app.modal('mark-absent', { id: 'c-fp' });
+    await app.click('inspect-class', { id: 'c-fp' });
+    await app.modal('mark-unverified', { id: 'c-fp' });
+    const edited = structuredClone(previous);
+    edited.days.Wednesday = edited.days.Wednesday.filter(entry => entry.id !== 'c-fp');
+    edited.savedAt = currentNow.toISOString();
+    const committed = await scoped.timetable.save(edited);
+    app.setTimetable(edited, committed);
+    await app.flushHistory();
+
+    // Advance past both 11:10 (Economics starts) and 12:20 (removed Fundamentals old start).
+    currentNow = new Date(2026, 11, 2, 12, 30);
+    app.onNavigate('attendance');
+    await app.flushHistory();
+    assert.match(app.content.innerHTML, /aria-label="Economics, 11:10 AM – 12:10 PM, unverified"/);
+    assert.doesNotMatch(app.content.innerHTML, /Fundamentals of programming/);
+    app.onNavigate('management');
+    assert.match(app.historyContent.innerHTML, /Economics.*Unverified/s);
+    assert.doesNotMatch(app.historyContent.innerHTML, /Fundamentals of programming/);
+    const saved = (await scoped.attendance.read()).data;
+    assert.equal(computeSubjectStats(edited, saved, 's-ec', currentNow).unverified, 1);
+    assert.equal(computeSubjectStats(edited, saved, 's-fp', currentNow).total, 0);
+  } finally { app.destroy(); }
+});

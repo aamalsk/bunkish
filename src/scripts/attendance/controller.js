@@ -111,7 +111,7 @@ export function setupAttendance(
     if (historyContent) {
       const dates = attendanceHistoryDates(state.attendance);
       if (!dates.includes(selectedDate)) selectedDate = dates.at(-1) || null;
-      historyContent.innerHTML = `${notice}${renderManagement(state.attendance, selectedDate, state.tracking)}`;
+      historyContent.innerHTML = `${notice}${renderManagement(state.attendance, selectedDate, state.tracking, now())}`;
     }
     content.innerHTML = `${notice}${renderAttendance(state.timetable, state.attendance, now(), {
       previewMarkup,
@@ -126,7 +126,7 @@ export function setupAttendance(
     if (timetableSaving) return;
     if (!state.timetable && !date) return;
     const currentNow = now();
-    const todayClasses = date ? getHistoricalClasses(state.attendance, date) : getTodaySchedule(state.timetable, state.attendance, currentNow, state.tracking);
+    const todayClasses = date ? getHistoricalClasses(state.attendance, date, currentNow) : getTodaySchedule(state.timetable, state.attendance, currentNow, state.tracking);
     const match = todayClasses.find(item => item.entry.id === classId);
     if (!match) return;
 
@@ -148,7 +148,7 @@ export function setupAttendance(
     if (!loaded) throw new Error('Attendance could not be loaded. Restart the app before editing.');
     const dateIso = editingDate;
     let base = state.attendance || newAttendance(dateIso);
-    if (!getHistoricalClasses(base, dateIso).find(item => item.entry.id === classId)?.entry.subjectId
+    if (!getHistoricalClasses(base, dateIso, currentNow).find(item => item.entry.id === classId)?.entry.subjectId
       && base.records[dateIso]?.[classId]) {
       base = { ...base, history: { ...base.history, [dateIso]: base.history?.[dateIso] || [] } };
     }
