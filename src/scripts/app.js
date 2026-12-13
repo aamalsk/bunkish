@@ -1,3 +1,4 @@
+import { showWelcome } from './welcome.js';
 import { createUpdater } from './updater/controller.js';
 import { setupUpdaterDialog } from './updater/view.js';
 import { loadPartials } from './partials.js';
@@ -12,7 +13,7 @@ import { openStorage } from './storage/recovery.js';
 import { setupBackNavigation } from './back-navigation.js';
 import { requireNativePlugin } from './native-plugins.js';
 
-export async function startApp({ root = globalThis.document, host = globalThis.window, storage = null, backPlugin, updaterPlugin } = {}) {
+export async function startApp({ root = globalThis.document, host = globalThis.window, storage = null, backPlugin, updaterPlugin, welcomePlugin } = {}) {
   const document = root;
   const window = host;
   const status = document.querySelector('.loading-status');
@@ -22,6 +23,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       for (const name of ['DatasetStorage', 'RestoreStorage', 'BackNavigation']) requireNativePlugin(name);
     }
     loadPartials(templates, document);
+    if (welcomePlugin || !storage) await showWelcome(document, welcomePlugin || requireNativePlugin('Welcome'));
     const semesters = storage || createSemesterStorage();
     if (window.location.hash === '#storage') {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -178,7 +180,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
         && entry.data.datasetId === current.datasetId && entry.baseRevision === current.revision && entry.semesterId === id);
       const nextAttendance = setupAttendance(document, storage.attendance, {
         retainedAttendance: retained?.changes.attendance,
-        getPreferences: () => semesters.read().settings,
+        getPreferences: () => settings ? settings.readPreferences() : semesters.read().settings,
         onOpenTimetable: () => {
           navigation?.showView('timetable');
           void timetable.startSetup();
@@ -215,11 +217,15 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
     settings = setupSettings(document, semesters, {
       getUpdater: () => updater,
       restoration,
+      onPreferencesChange: () => {
+        if (!connectionBlocked()) attendance.refreshPreferences();
+      },
       onChange: async (id, options) => {
         await mount(id, options);
         attendance.refreshPreferences();
       },
       isBusy: () => validating || storageRequest || loading || semesters.isBusy() || attendance.isBusy() || timetable.isBusy(),
+      isPreferenceBusy: () => validating || storageRequest || loading || attendance.isBusy() || timetable.isBusy(),
       onReconnect: () => selectStorage(),
       getRecoveryChanges: unsavedChanges,
       onSaveRecovery: async id => {
@@ -246,7 +252,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
             return updatePreferences;
           },
           canSave: () => semesters.configured && !connectionBlocked(),
-          save: value => semesters.saveSettings(value),
+          save: value => semesters.patchSettings({ automaticallyCheckUpdates: value.automaticallyCheckUpdates }),
         },
         canPresent: () => !document.hidden && !loading && !validating && !storageRequest
           && !semesters.isBusy() && !attendance.isBusy() && !timetable.isBusy() && !settings.isBusy()
@@ -284,7 +290,7 @@ export async function startApp({ root = globalThis.document, host = globalThis.w
       plugin: backPlugin,
       overlay: { isOpen: () => Boolean(updater?.state.visible), handleBack: () => updater?.handleBack() },
       getCurrentView: () => currentView,
-      isBusy: () => validating || storageRequest || semesters.isBusy() || timetable.isBusy() || attendance.isBusy(),
+      isBusy: () => validating || storageRequest || (semesters.isBusy() && !(currentView === 'settings' && settings.isSavingPreferences())) || timetable.isBusy() || attendance.isBusy(),
       onBusyBack: () => {
         if (storageRequest) { cancelStorage?.(); return; }
         if (connectionBlocked()) { navigation.showView('settings'); return; }

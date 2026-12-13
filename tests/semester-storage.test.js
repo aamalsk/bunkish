@@ -154,6 +154,7 @@ test('preview rejects all persistent mutations, backups and restores without wri
   const operations = [
     () => store.create('Second'), () => store.rename(id, 'Renamed'), () => store.activate(id),
     () => store.remove(id), () => store.saveSettings({ theme: 'dark' }),
+    () => store.patchSettings({ treatUnverifiedAsPresent: false }),
     () => scoped.timetable.save(timetable()), () => scoped.timetable.writeDraft({}),
     () => scoped.timetable.clear(), () => scoped.timetable.clearDraft(),
     () => scoped.attendance.save(newAttendance()), () => scoped.attendance.clear(),

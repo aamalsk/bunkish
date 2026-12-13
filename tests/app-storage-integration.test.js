@@ -33,11 +33,11 @@ async function until(condition) {
 }
 const settings = '[data-view="settings"]';
 
-async function boot(t, setup = async () => {}) {
+async function boot(t, setup = async () => {}, { updaterPlugin } = {}) {
   const fixtureData = await fixture();
   await setup(fixtureData);
   const dom = await appDom();
-  const app = await startApp({ ...dom, storage: fixtureData.store, backPlugin: backPlugin() });
+  const app = await startApp({ ...dom, storage: fixtureData.store, backPlugin: backPlugin(), updaterPlugin });
   assert.ok(app, 'App startup completes');
   t.after(() => app.destroy());
   await app.attendance.flushHistory();
@@ -1183,6 +1183,70 @@ test('General preference propagates without remounting, survives SAF restart, an
   assert.equal(restarted.semesters.read().settings.treatUnverifiedAsPresent, true);
   assert.match(restartedDom.root.querySelector('[data-attendance-content]').innerHTML, /100.0%/);
   assert.deepEqual(restarted.semesters.read().semesters, before);
+});
+
+test('optimistic attendance updates before SAF completes and concurrent updater settings survive rapid toggles', async t => {
+  const updaterPlugin = {
+    async addListener() { return { remove() {} }; },
+    async getInfo() { return { version: '0.1.0', lastAutomaticCheck: Date.now() }; },
+  };
+  const { app, root, click, disk } = await boot(t, async ({ store }) => {
+    await store.setTracking(store.read().activeId, { startedOn: '2026-12-01', endedOn: null });
+  }, { updaterPlugin });
+  await app.updater.ready;
+  const before = structuredClone(disk.folders.A);
+  let release;
+  disk.hooks.apply = () => {
+    if (!release) return new Promise(resolve => { release = resolve; });
+  };
+  await click(settings);
+  await click('[data-settings-action="general"]');
+  const first = click('[data-settings-action="toggle-unverified"]');
+  await until(() => release);
+  assert.equal(root.querySelector('[role="switch"]').attributes['aria-checked'], 'false');
+  assert.equal(root.querySelector('[role="switch"]').disabled, false);
+  assert.match(root.querySelector('[data-attendance-content]').innerHTML, /0.0%/);
+  assert.deepEqual(disk.folders.A, before, 'Visible state updates before any file mutation');
+  assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, undefined);
+  const second = click('[data-settings-action="toggle-unverified"]');
+  assert.equal(root.querySelector('[role="switch"]').attributes['aria-checked'], 'true');
+  assert.match(root.querySelector('[data-attendance-content]').innerHTML, /100.0%/);
+  await click('[data-settings-action="back"]');
+  const updates = click('[data-settings-action="toggle-updates"]');
+  await until(() => app.updater.saving);
+  await click('[data-settings-action="general"]');
+  const third = click('[data-settings-action="toggle-unverified"]');
+  assert.match(root.querySelector('[data-attendance-content]').innerHTML, /0.0%/);
+  release();
+  await Promise.all([first, second, updates, third]);
+  delete disk.hooks.apply;
+  assert.equal(root.querySelector('[role="switch"]').attributes['aria-checked'], 'false');
+  const persisted = await parsePortableFiles(disk.folders.A);
+  assert.deepEqual(persisted.settings, { theme: 'dark', automaticallyCheckUpdates: false, treatUnverifiedAsPresent: false });
+  assert.equal(app.updater.enabled, false);
+  assert.equal(app.semesters.isBusy(), false);
+});
+
+test('an interrupted optimistic save hides unconfirmed calculations and preserves the journal for explicit recovery', async t => {
+  const { app, root, click, disk } = await boot(t);
+  const before = structuredClone(disk.folders.A);
+  let reads = 0;
+  disk.hooks.read = () => { if (++reads === 2) throw new Error('Lost response after publishing files'); };
+  await click(settings);
+  await click('[data-settings-action="general"]');
+  await click('[data-settings-action="toggle-unverified"]');
+  assert.equal(app.semesters.connectionUnavailable, true);
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /integrity|unconfirmed/i);
+  assert.match(root.querySelector('[data-settings-content]').textContent, /Existing files|recover|Confirm your data folder/i);
+  assert.equal(root.querySelector('[role="switch"]'), null, 'No guessed preference is shown as confirmed');
+  assert.ok(Object.keys(disk.folders.A).some(path => path.startsWith('transactions/')));
+  delete disk.hooks.read;
+  const interrupted = structuredClone(disk.folders.A);
+  const restarted = disk.session().store;
+  await assert.rejects(restarted.prepare(), { code: 'RECOVERY_REQUIRED' });
+  assert.deepEqual(disk.folders.A, interrupted, 'Neither the failure handler nor restart discards recovery data');
+  await restarted.recover();
+  assert.deepEqual(disk.folders.A, before, 'Explicit recovery restores the original authoritative files');
 });
 
 

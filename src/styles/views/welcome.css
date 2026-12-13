@@ -1,0 +1,77 @@
+.welcome-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.welcome-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: calc(64px + env(safe-area-inset-top)) 22px 24px;
+}
+
+.welcome-heading {
+  margin-bottom: 32px;
+}
+
+.welcome-heading > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--green);
+  margin-bottom: 18px;
+}
+
+.welcome-heading p {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.welcome-section {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 26px;
+}
+
+.welcome-section > svg {
+  color: var(--green);
+}
+
+.welcome-section h2 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+.welcome-section p, .welcome-thanks, .welcome-actions p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.welcome-actions {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border);
+  padding: 16px 22px calc(16px + env(safe-area-inset-bottom));
+}
+
+.welcome-actions p:not(:empty) {
+  margin-bottom: 12px;
+}
+
+.welcome-actions button {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+}
+
+.welcome-github {
+  display: block;
+  margin-bottom: 16px;
+  color: var(--green);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

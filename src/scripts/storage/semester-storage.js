@@ -261,6 +261,7 @@ export function createSemesterStorage({ backend = createAndroidStorage(), now = 
       if (candidate.activeId === id) candidate.activeId = candidate.semesters[0].id;
     }),
     saveSettings(value) { const copy = structuredClone(value); return mutate(candidate => { candidate.settings = copy; }); },
+    patchSettings(value) { const copy = structuredClone(value); return mutate(candidate => { Object.assign(candidate.settings, copy); }); },
     exportPortableFiles() {
       const version = epoch;
       return enqueue(async () => {

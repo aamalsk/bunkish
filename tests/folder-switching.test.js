@@ -278,11 +278,12 @@ test('switching waits for pending writes and rejects writes and backups queued a
   const switching = store.connect({ existingOnly: true });
   const staleWrite = assert.rejects(old.attendance.save(newAttendance()), /restored or changed/);
   const staleSettings = assert.rejects(store.saveSettings({ wrong: true }), /restored or changed/);
+  const stalePreference = assert.rejects(store.patchSettings({ treatUnverifiedAsPresent: false }), /restored or changed/);
   const staleBackup = assert.rejects(store.createBackup(), /dataset changed/);
   await tick();
   assert.equal(disk.reference, 'A');
   hold.release();
-  await Promise.all([save, switching, staleWrite, staleSettings, staleBackup]);
+  await Promise.all([save, switching, staleWrite, staleSettings, stalePreference, staleBackup]);
   assert.ok(disk.writes.every(name => name === 'A'));
   assert.deepEqual(disk.folders.B, beforeB);
   assert.deepEqual(disk.backups, []);

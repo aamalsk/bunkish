@@ -2,7 +2,7 @@ import { escapeHtml, icon } from '../timetable/render.js';
 import { updatesSettings } from '../updater/view.js';
 import { localDateIso } from '../attendance/model.js';
 
-export function setupSettings(root, semesters, { onChange = async () => {}, isBusy = () => false, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {}, getRecoveryChanges = () => [], onSaveRecovery = async () => {}, getUpdater = () => null } = {}) {
+export function setupSettings(root, semesters, { onChange = async () => {}, onPreferencesChange = () => {}, isBusy = () => false, isPreferenceBusy = isBusy, restoration = null, onBackStateChange = () => {}, onReconnect = async () => {}, getRecoveryChanges = () => [], onSaveRecovery = async () => {}, getUpdater = () => null } = {}) {
   const view = root.querySelector('#settings-view');
   const content = view.querySelector('[data-settings-content]');
   const dialog = view.querySelector('[data-settings-dialog]');
@@ -12,6 +12,56 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   let busy = false;
   let message = '';
   let pendingRestore = null;
+  let preferenceVersion = 0;
+  let preferenceGeneration = 0;
+  let optimisticPreference = null;
+  let preferenceSaves = 0;
+  let destroyed = false;
+
+  function readPreferences(preferences = semesters.read().settings) {
+    return optimisticPreference && optimisticPreference.connectionVersion === semesters.connectionVersion
+      ? { ...preferences, treatUnverifiedAsPresent: optimisticPreference.value }
+      : preferences;
+  }
+
+  async function toggleUnverified() {
+    if (isPreferenceBusy()) throw new Error('Please wait for the current save or folder selection to finish.');
+    const version = ++preferenceVersion;
+    const generation = preferenceGeneration;
+    const connectionVersion = semesters.connectionVersion;
+    const value = readPreferences().treatUnverifiedAsPresent === false;
+    const active = () => !destroyed && generation === preferenceGeneration && connectionVersion === semesters.connectionVersion;
+    const current = () => active() && version === preferenceVersion;
+    optimisticPreference = { value, connectionVersion };
+    preferenceSaves++;
+    message = '';
+    render();
+    onPreferencesChange();
+    content.querySelector('[data-settings-action="toggle-unverified"]')?.focus();
+    try {
+      // Merge inside the repository queue, against the latest committed settings.
+      await semesters.patchSettings({ treatUnverifiedAsPresent: value });
+      if (!current()) return;
+      optimisticPreference = null;
+      onPreferencesChange();
+    } catch (problem) {
+      if (!active()) return;
+      if (current()) {
+        // Confirm the old state against SAF. Never guess after a lost response,
+        // recover a journal automatically, or adopt external edits into the cache.
+        try { await semesters.revalidate(); } catch { /* Existing integrity handling requires reconnection/recovery. */ }
+        if (!active()) return;
+        if (current()) {
+          optimisticPreference = null;
+          onPreferencesChange();
+        }
+      }
+      message = `Could not save an attendance preference. ${problem.message || 'Storage is unavailable.'}`;
+    } finally {
+      preferenceSaves--;
+      if (active()) render();
+    }
+  }
 
   function renderRecovery() {
     const recoveries = getRecoveryChanges();
@@ -30,11 +80,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       return;
     }
     const data = semesters.read();
+    const preferences = readPreferences(data.settings);
     content.innerHTML = `${page === 'general' ? `<div class="workflow-heading">
       <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
       <h2 data-screen-heading tabindex="-1">General</h2>
     </div><div class="settings-list general-settings-list">
-      <button type="button" class="settings-row" data-settings-action="toggle-unverified" role="switch" aria-checked="${data.settings.treatUnverifiedAsPresent !== false}" aria-labelledby="unverified-label" aria-describedby="unverified-description">
+      <button type="button" class="settings-row" data-settings-action="toggle-unverified" role="switch" aria-checked="${preferences.treatUnverifiedAsPresent !== false}" aria-labelledby="unverified-label" aria-describedby="unverified-description">
         <span><span id="unverified-label">Treat unverified as present</span><small id="unverified-description" class="settings-preference-description">When enabled, unverified classes count as present in attendance calculations.</small></span>
         <span class="settings-toggle" aria-hidden="true"></span>
       </button></div>` : page === 'semesters' ? `<div class="workflow-heading">
@@ -75,6 +126,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
       ${page === 'settings' ? updatesSettings(getUpdater(), semesters.configured) : ''}
       ${!semesters.configured ? '<p class="settings-message" role="status">Explore Bunkish freely. Add a timetable to select a storage folder before managing semesters, backups or saved preferences.</p>' : ''}
       ${semesters.warning ? `<p class="settings-message" role="status">${escapeHtml(semesters.warning)}</p>` : ''}
+      ${optimisticPreference && preferenceSaves ? '<p class="settings-message" role="status">Saving attendance preference…</p>' : ''}
       ${message ? `<p class="settings-message" role="status">${escapeHtml(message)}</p>` : ''}`;
     renderRecovery();
     content.querySelectorAll('button').forEach(button => {
@@ -172,11 +224,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
         showMainPage();
       }
       if (action === 'toggle-unverified') {
-        await change(() => {
-          const preferences = semesters.read().settings;
-          return semesters.saveSettings({ ...preferences, treatUnverifiedAsPresent: preferences.treatUnverifiedAsPresent === false });
-        });
-        content.querySelector('[data-settings-action="toggle-unverified"]')?.focus();
+        await toggleUnverified();
       }
       if (action === 'storage') {
         busy = true;
@@ -292,10 +340,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, isBu
   dialog.addEventListener('close', () => { pendingRestore = null; onBackStateChange(); });
   render();
   return {
-    destroy() { pendingRestore = null; },
+    destroy() { destroyed = true; optimisticPreference = null; pendingRestore = null; },
     refresh: render,
-    isBusy: () => busy,
-    reset() { pendingRestore = null; if (dialog.open) dialog.close(); page = 'settings'; message = ''; render(); },
+    readPreferences,
+    isBusy: () => busy || preferenceSaves > 0,
+    isSavingPreferences: () => preferenceSaves > 0,
+    reset() { preferenceGeneration++; optimisticPreference = null; pendingRestore = null; if (dialog.open) dialog.close(); page = 'settings'; message = ''; render(); },
     handleBack() {
       if (dialog.open) {
         if (!busy) {

@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RestoreStoragePlugin.class);
         registerPlugin(BackNavigationPlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(WelcomePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(
             this,

@@ -1,4 +1,5 @@
-import { memoryRepository } from './helpers/storage.js';
+import { memoryRepository, memoryBackend } from './helpers/storage.js';
+import { createSemesterStorage } from '../src/scripts/storage/semester-storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fixture } from './helpers/android-device.js';
@@ -12,7 +13,15 @@ function element() {
     querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 }
-async function screen(restoration = null, { onChange = async () => {}, onReconnect = async () => {}, semesters = null } = {}) {
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+async function until(condition) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (condition()) return;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.fail('Settings operation did not complete');
+}
+async function screen(restoration = null, { onChange = async () => {}, onPreferencesChange = () => {}, onReconnect = async () => {}, semesters = null } = {}) {
   semesters ??= await memoryRepository();
   const content = element();
   const dialog = element();
@@ -23,15 +32,16 @@ async function screen(restoration = null, { onChange = async () => {}, onReconne
   const view = element();
   let busy = false;
   const changes = [];
+  const preferences = [];
   content.querySelector = () => element();
   view.querySelector = selector => ({ '[data-settings-content]': content, '[data-settings-dialog]': dialog })[selector];
   dialog.querySelector = selector => ({ '[data-dialog-content]': body, '[data-dialog-error]': error,
     '[data-close-dialog]': close, h2: title })[selector];
   const controller = setupSettings({ querySelector: () => view, defaultView: {
     FormData: class { constructor(form) { this.form = form; } get() { return this.form.name; } },
-  } }, semesters, { restoration, onReconnect, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
+  } }, semesters, { restoration, onReconnect, onPreferencesChange: () => { preferences.push(controller.readPreferences()); onPreferencesChange(); }, onChange: async (id, options) => { changes.push(id); await onChange(id, options); }, isBusy: () => busy });
   return {
-    ...controller, semesters, content, dialog, body, error, changes,
+    ...controller, semesters, content, dialog, body, error, changes, preferences,
     setBusy(value) { busy = value; },
     async click(action, id) {
       await content.events.click({ target: { closest: () => ({ dataset: { settingsAction: action, id } }) } });
@@ -266,10 +276,10 @@ test('General saves the shared preference, preserves other settings and notifies
   await app.click('toggle-unverified');
   assert.deepEqual(app.semesters.read().settings, { theme: 'dark', treatUnverifiedAsPresent: false });
   assert.match(app.content.innerHTML, /aria-checked="false"/);
-  assert.equal(app.changes.length, 1);
+  assert.equal(app.preferences.at(-1).treatUnverifiedAsPresent, false);
   await app.click('toggle-unverified');
   assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, true);
-  assert.equal(app.changes.length, 2);
+  assert.equal(app.preferences.at(-1).treatUnverifiedAsPresent, true);
   assert.deepEqual(app.semesters.read().semesters, before);
 });
 
@@ -281,7 +291,7 @@ test('General blocks unsaved or unconfigured storage and reports preference writ
   assert.equal(app.semesters.read().settings.treatUnverifiedAsPresent, undefined);
   assert.match(app.content.innerHTML, /wait for the current save/);
   app.setBusy(false);
-  app.semesters.saveSettings = async () => { throw new Error('Storage full'); };
+  app.semesters.patchSettings = async () => { throw new Error('Storage full'); };
   await app.click('toggle-unverified');
   assert.match(app.content.innerHTML, /Storage full/);
   assert.match(app.content.innerHTML, /aria-checked="true"/);
@@ -289,6 +299,156 @@ test('General blocks unsaved or unconfigured storage and reports preference writ
   Object.defineProperty(app.semesters, 'configured', { get: () => false });
   await app.click('toggle-unverified');
   assert.match(app.content.innerHTML, /select a storage folder before managing saved data/);
+});
+
+test('rapid toggles stay optimistic through stale completions and serialize durable writes', async () => {
+  const backend = memoryBackend();
+  const semesters = createSemesterStorage({ backend });
+  await semesters.prepare();
+  const commit = backend.commit;
+  const writes = [];
+  let active = 0;
+  backend.commit = async next => {
+    assert.equal(++active, 1, 'Only one storage transaction runs at a time');
+    const hold = deferred();
+    writes.push(hold);
+    try { await hold.promise; return await commit(next); }
+    finally { active--; }
+  };
+  const app = await screen(null, { semesters });
+  await app.click('general');
+  const first = app.click('toggle-unverified');
+  assert.match(app.content.innerHTML, /aria-checked="false"/);
+  assert.equal(app.preferences.at(-1).treatUnverifiedAsPresent, false);
+  assert.equal(semesters.read().settings.treatUnverifiedAsPresent, undefined, 'Optimism never changes committed data');
+  await until(() => writes.length === 1);
+  const second = app.click('toggle-unverified');
+  assert.match(app.content.innerHTML, /aria-checked="true"/);
+  writes[0].resolve();
+  await first;
+  await until(() => writes.length === 2);
+  assert.equal(semesters.read().settings.treatUnverifiedAsPresent, false);
+  assert.match(app.content.innerHTML, /aria-checked="true"/, 'Old completion cannot revert the newer selection');
+  const third = app.click('toggle-unverified');
+  writes[1].resolve();
+  await second;
+  await until(() => writes.length === 3);
+  assert.equal(semesters.read().settings.treatUnverifiedAsPresent, true);
+  assert.match(app.content.innerHTML, /aria-checked="false"/);
+  await app.click('back');
+  await app.click('semesters');
+  assert.match(app.content.innerHTML, /Semester 1/, 'Settings navigation remains usable while saving');
+  writes[2].resolve();
+  await third;
+  assert.equal(app.isBusy(), false);
+  assert.doesNotMatch(app.content.innerHTML, /Saving attendance preference/);
+  const restarted = createSemesterStorage({ backend: memoryBackend(await backend.snapshot()) });
+  await restarted.prepare();
+  assert.equal(restarted.read().settings.treatUnverifiedAsPresent, false);
+});
+
+test('concurrent settings patches merge against committed state without losing either preference', async () => {
+  const backend = memoryBackend();
+  const semesters = createSemesterStorage({ backend });
+  await semesters.prepare();
+  await semesters.saveSettings({ theme: 'dark', automaticallyCheckUpdates: true });
+  const hold = deferred();
+  const commit = backend.commit;
+  let started = false;
+  backend.commit = async next => { started = true; await hold.promise; return commit(next); };
+  const app = await screen(null, { semesters });
+  await app.click('general');
+  const first = app.click('toggle-unverified');
+  await until(() => started);
+  const updates = semesters.patchSettings({ automaticallyCheckUpdates: false });
+  const second = app.click('toggle-unverified');
+  hold.resolve();
+  await Promise.all([first, updates, second]);
+  const saved = (await parsePortableFiles(await backend.snapshot())).settings;
+  assert.deepEqual(saved, { theme: 'dark', automaticallyCheckUpdates: false, treatUnverifiedAsPresent: true });
+  assert.deepEqual(app.readPreferences(), saved);
+});
+
+test('a failed latest save verifies authoritative data, reverts calculations and notifies the user', async () => {
+  const backend = memoryBackend();
+  const semesters = createSemesterStorage({ backend });
+  await semesters.prepare();
+  const before = await backend.snapshot();
+  let checks = 0;
+  const snapshot = backend.snapshot;
+  backend.snapshot = async () => { checks++; return snapshot(); };
+  const hold = deferred();
+  let started = false;
+  backend.commit = () => { started = true; return hold.promise; };
+  const app = await screen(null, { semesters });
+  await app.click('general');
+  const saving = app.click('toggle-unverified');
+  assert.equal(app.preferences.at(-1).treatUnverifiedAsPresent, false);
+  await until(() => started);
+  hold.reject(new Error('Storage full'));
+  await saving;
+  assert.equal(checks, 1);
+  assert.notEqual(app.preferences.at(-1).treatUnverifiedAsPresent, false);
+  assert.match(app.content.innerHTML, /aria-checked="true"/);
+  assert.match(app.content.innerHTML, /Could not save an attendance preference.*Storage full/);
+  assert.equal(app.isBusy(), false);
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('a failed stale save cannot revert a newer selection or clear its saving state', async () => {
+  const app = await screen();
+  const firstSave = deferred();
+  const secondSave = deferred();
+  let calls = 0;
+  app.semesters.patchSettings = () => (++calls === 1 ? firstSave : secondSave).promise;
+  await app.click('general');
+  const first = app.click('toggle-unverified');
+  const second = app.click('toggle-unverified');
+  firstSave.reject(new Error('Temporary failure'));
+  await first;
+  assert.match(app.content.innerHTML, /aria-checked="true"/);
+  assert.match(app.content.innerHTML, /Saving attendance preference/);
+  assert.match(app.content.innerHTML, /Temporary failure/);
+  assert.equal(app.readPreferences().treatUnverifiedAsPresent, true);
+  secondSave.resolve();
+  await second;
+  assert.match(app.content.innerHTML, /aria-checked="true"/);
+  assert.equal(app.isBusy(), false);
+});
+
+test('reconciliation from a failed save cannot overwrite a selection made during verification', async () => {
+  const app = await screen();
+  const verifying = deferred();
+  const saving = deferred();
+  let checks = 0;
+  let calls = 0;
+  app.semesters.revalidate = () => { checks++; return verifying.promise; };
+  app.semesters.patchSettings = () => ++calls === 1 ? Promise.reject(new Error('Storage full')) : saving.promise;
+  await app.click('general');
+  const first = app.click('toggle-unverified');
+  await until(() => checks === 1);
+  const second = app.click('toggle-unverified');
+  verifying.resolve();
+  await first;
+  assert.match(app.content.innerHTML, /aria-checked="true"/);
+  assert.match(app.content.innerHTML, /Saving attendance preference/);
+  saving.resolve();
+  await second;
+});
+
+test('reset or destruction prevents an old preference completion from updating the new screen', async () => {
+  for (const action of ['reset', 'destroy']) {
+    const app = await screen();
+    const hold = deferred();
+    app.semesters.patchSettings = () => hold.promise;
+    await app.click('general');
+    const saving = app.click('toggle-unverified');
+    app[action]();
+    const markup = app.content.innerHTML;
+    hold.reject(new Error('Old save failure'));
+    await saving;
+    assert.equal(app.content.innerHTML, markup);
+  }
 });
 
 test('Storage follows Semesters, contains only the relocated controls, and supports both back actions', async () => {
