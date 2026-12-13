@@ -1397,3 +1397,121 @@ test('failed forced Settings mount and folder-selection mount keep guards clean 
   assert.match(root.querySelector('[data-timetable-content]').textContent, /Your unfinished draft has been restored/);
   assert.equal(app.timetable.getSaved().subjects[0].name, 'Other');
 });
+
+test('settling optimistic attendance preferences updates open pending-class and historical popups on success and rollback', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 9, 10, 30) });
+  const { app, root, click, disk } = await boot(t, async ({ store }) => {
+    const id = store.read().activeId;
+    await store.setTracking(id, { startedOn: '2026-11-11', endedOn: null });
+    const days = Object.fromEntries(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(d => [d, []]));
+    days.Wednesday = [
+      { id: 'c-ec-early', subjectId: 's-ec', start: '09:00', end: '10:00' },
+      { id: 'c-ec-next', subjectId: 's-ec', start: '11:10', end: '12:10' },
+    ];
+    await store.stores(id).timetable.save({
+      schemaVersion: 1,
+      subjects: [{ id: 's-ec', name: 'Economics', icon: 'chart' }],
+      days,
+      savedAt: '2026-11-11T08:00:00.000Z',
+    });
+    await store.stores(id).attendance.save(newAttendance('2026-11-11'));
+  });
+
+  // 1. Successful optimistic save while an upcoming (pending) class popup is open.
+  let releaseWrite;
+  disk.hooks.apply = () => new Promise(resolve => { releaseWrite = resolve; });
+  await click(settings);
+  await click('[data-settings-action="general"]');
+  const firstToggle = click('[data-settings-action="toggle-unverified"]');
+  await until(() => releaseWrite);
+  assert.equal(Boolean(root.querySelector('[data-view="attendance"]').disabled), false);
+
+  await click('[data-view="attendance"]');
+  await click('[data-action="inspect-class"][data-id="c-ec-next"]');
+  const attendanceDialog = root.querySelector('#attendance-view').querySelector('[data-attendance-dialog]');
+  assert.equal(attendanceDialog.open, true);
+  assert.match(attendanceDialog.textContent, /Upcoming today/);
+  assert.match(attendanceDialog.textContent, /0\.0%/);
+  assert.match(attendanceDialog.textContent, /0 classes/);
+
+  releaseWrite();
+  disk.hooks.apply = undefined;
+  await firstToggle;
+  await until(() => app.semesters.read().settings.treatUnverifiedAsPresent === false);
+  assert.equal(attendanceDialog.open, true);
+  assert.match(attendanceDialog.textContent, /Upcoming today/);
+  assert.match(attendanceDialog.textContent, /0\.0%/);
+  assert.match(attendanceDialog.textContent, /0 classes/);
+  assert.match(root.querySelector('[data-attendance-content]').textContent, /0\.0%/);
+
+  // 2. Failed optimistic save rolls back an open upcoming (pending) class popup.
+  await attendanceDialog.querySelector('[data-close-dialog]').emit('click');
+  const originalPatchSettings = app.semesters.patchSettings.bind(app.semesters);
+  let rejectWrite;
+  app.semesters.patchSettings = () => new Promise((_, reject) => { rejectWrite = reject; });
+  await click(settings);
+  const secondToggle = click('[data-settings-action="toggle-unverified"]');
+  await until(() => rejectWrite);
+
+  await click('[data-view="attendance"]');
+  await click('[data-action="inspect-class"][data-id="c-ec-next"]');
+  assert.equal(attendanceDialog.open, true);
+  assert.match(attendanceDialog.textContent, /100\.0%/);
+  assert.match(attendanceDialog.textContent, /3 classes/);
+
+  app.semesters.patchSettings = originalPatchSettings;
+  rejectWrite(new Error('Preference write failed'));
+  await secondToggle;
+  await until(() => /0\.0%/.test(root.querySelector('[data-attendance-content]').textContent));
+  assert.equal(attendanceDialog.open, true);
+  assert.match(attendanceDialog.textContent, /Upcoming today/);
+  assert.match(attendanceDialog.textContent, /0\.0%/);
+  assert.match(attendanceDialog.textContent, /0 classes/);
+
+  // 3. Historical class popup (today's date in Management) updates on success and rollback.
+  await attendanceDialog.querySelector('[data-close-dialog]').emit('click');
+  let releaseHistorySave;
+  disk.hooks.apply = () => new Promise(resolve => { releaseHistorySave = resolve; });
+  await click(settings);
+  const thirdToggle = click('[data-settings-action="toggle-unverified"]');
+  await until(() => releaseHistorySave);
+
+  await click('[data-view="management"]');
+  await click('[data-history-action="inspect"][data-id="c-ec-early"]');
+  const historyDialog = root.querySelector('#management-view').querySelector('[data-attendance-dialog]');
+  assert.equal(historyDialog.open, true);
+  assert.match(historyDialog.textContent, /Unverified \(counts as present\)/);
+  assert.match(historyDialog.textContent, /100\.0%/);
+  assert.match(historyDialog.textContent, /3 classes/);
+
+  releaseHistorySave();
+  disk.hooks.apply = undefined;
+  await thirdToggle;
+  await until(() => app.semesters.read().settings.treatUnverifiedAsPresent === true);
+  assert.equal(historyDialog.open, true);
+  assert.match(historyDialog.textContent, /Unverified \(counts as present\)/);
+  assert.match(historyDialog.textContent, /100\.0%/);
+  assert.match(historyDialog.textContent, /3 classes/);
+
+  await historyDialog.querySelector('[data-close-dialog]').emit('click');
+  let rejectHistorySave;
+  app.semesters.patchSettings = () => new Promise((_, reject) => { rejectHistorySave = reject; });
+  await click(settings);
+  const fourthToggle = click('[data-settings-action="toggle-unverified"]');
+  await until(() => rejectHistorySave);
+
+  await click('[data-view="management"]');
+  await click('[data-history-action="inspect"][data-id="c-ec-early"]');
+  assert.equal(historyDialog.open, true);
+  assert.match(historyDialog.textContent, /Unverified \(does not count as present\)/);
+  assert.match(historyDialog.textContent, /0\.0%/);
+  assert.match(historyDialog.textContent, /0 classes/);
+
+  app.semesters.patchSettings = originalPatchSettings;
+  rejectHistorySave(new Error('Preference write failed'));
+  await fourthToggle;
+  await until(() => /Unverified \(counts as present\)/.test(historyDialog.textContent));
+  assert.equal(historyDialog.open, true);
+  assert.match(historyDialog.textContent, /100\.0%/);
+  assert.match(historyDialog.textContent, /3 classes/);
+});

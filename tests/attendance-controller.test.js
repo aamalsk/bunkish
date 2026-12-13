@@ -579,3 +579,61 @@ test('resetting a prematurely marked upcoming class updates Preview, Management,
     assert.equal(computeSubjectStats(edited, saved, 's-fp', currentNow).total, 0);
   } finally { app.destroy(); }
 });
+
+test('preference refresh updates open pending-class and historical popups without re-opening modal', async () => {
+  const currentNow = new Date(2026, 11, 9, 10, 30); // 2026-12-09: c-bc elapsed, c-ec (11:10) pending
+  const storage = memoryStorage();
+  const base = newAttendance('2026-11-11');
+  await storage.save(base);
+  let preferences = { treatUnverifiedAsPresent: true };
+  const app = screen({ now: () => currentNow, storage, getPreferences: () => preferences });
+  try {
+    await app.ready;
+    // Give s-ec 4 unverified classes (e.g. 4 weeks of timetable or 1 unverified is 100% -> 0%,
+    // and with 4 unverified, safeLeaveClasses goes from 1 class to 0 classes).
+    const timetable = sampleTimetable();
+    timetable.savedAt = '2026-11-11T08:00:00.000Z';
+    app.setTimetable(timetable);
+    await app.flushHistory();
+
+    let showModalCalls = 0;
+    const originalShowModal = app.dialog.showModal.bind(app.dialog);
+    app.dialog.showModal = () => { showModalCalls++; return originalShowModal(); };
+
+    // Open upcoming (pending) Economics class today.
+    await app.click('inspect-class', { id: 'c-ec' });
+    assert.equal(app.dialog.open, true);
+    assert.equal(showModalCalls, 1);
+    assert.match(app.dialogContent.innerHTML, /Upcoming today/);
+    assert.match(app.dialogContent.innerHTML, /100\.0%/);
+    assert.match(app.dialogContent.innerHTML, /safe-value">1 class/);
+
+    preferences = { treatUnverifiedAsPresent: false };
+    app.refreshPreferences();
+    assert.equal(app.dialog.open, true);
+    assert.equal(showModalCalls, 1);
+    assert.match(app.dialogContent.innerHTML, /Upcoming today/);
+    assert.match(app.dialogContent.innerHTML, /0\.0%/);
+    assert.match(app.dialogContent.innerHTML, /risk-value">0 classes/);
+
+    preferences = { treatUnverifiedAsPresent: true };
+    app.refreshPreferences();
+    assert.equal(showModalCalls, 1);
+    assert.match(app.dialogContent.innerHTML, /100\.0%/);
+    assert.match(app.dialogContent.innerHTML, /safe-value">1 class/);
+
+    // Navigate to Management and open a historical popup for today's elapsed class (2026-12-09).
+    app.onNavigate('management');
+    await app.history('inspect', { date: '2026-12-09', id: 'c-bc' });
+    assert.equal(app.historyDialog.open, true);
+    assert.match(app.historyDialog.querySelector('[data-dialog-content]').innerHTML, /Unverified \(counts as present\)/);
+    assert.match(app.historyDialog.querySelector('[data-dialog-content]').innerHTML, /100\.0%/);
+
+    preferences = { treatUnverifiedAsPresent: false };
+    app.refreshPreferences();
+    assert.equal(app.historyDialog.open, true);
+    assert.match(app.historyDialog.querySelector('[data-dialog-content]').innerHTML, /Unverified \(does not count as present\)/);
+    assert.match(app.historyDialog.querySelector('[data-dialog-content]').innerHTML, /0\.0%/);
+    assert.match(app.historyDialog.querySelector('[data-dialog-content]').innerHTML, /risk-value">0 classes/);
+  } finally { app.destroy(); }
+});

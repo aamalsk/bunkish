@@ -29,6 +29,7 @@ export function setupAttendance(
   let selectedDate = null;
   let editingDate = null;
   let editingId = null;
+  let editingHistorical = false;
   let loaded = false;
   let destroyed = false;
   let suspended = false;
@@ -133,11 +134,12 @@ export function setupAttendance(
     const stats = computeSubjectStats(state.timetable, state.attendance, match.subject.id, currentNow, state.tracking, getPreferences());
     editingDate = date || localDateIso(currentNow);
     editingId = classId;
+    editingHistorical = Boolean(date);
     dialog.querySelector('h2').textContent = match.subject.name;
     dialogContent.innerHTML = renderSubjectPopup({ ...match, stats, preferences: getPreferences() });
     dialogError.hidden = true;
     dialogError.textContent = '';
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     onBackStateChange();
   }
 
@@ -244,8 +246,9 @@ export function setupAttendance(
   return {
     ready,
     refreshPreferences() {
+      if (destroyed || suspended) return;
       render(false);
-      if (dialog.open && editingId) openClassPopup(editingId, editingDate);
+      if (dialog.open && editingId) openClassPopup(editingId, editingHistorical ? editingDate : null);
     },
     isSaving() { return state.saving || pendingSaves > 0; },
     isBusy() { return state.saving || pendingSaves > 0 || dirty; },
@@ -279,6 +282,7 @@ export function setupAttendance(
       if (dialog.open) dialog.close();
       editingDate = null;
       editingId = null;
+      editingHistorical = false;
       render(false);
       await queue;
     },
@@ -318,6 +322,7 @@ export function setupAttendance(
       dialogError = dialog.querySelector('[data-dialog-error]');
       editingDate = null;
       editingId = null;
+      editingHistorical = false;
       if (['attendance', 'management'].includes(name)) render();
       else onBackStateChange();
       scheduleRefresh();
