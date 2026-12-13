@@ -1,3 +1,4 @@
+import { animateChange } from '../motion.js';
 import { renderManagement } from './management-render.js';
 import {
   attendanceHistoryDates,
@@ -164,6 +165,11 @@ export function setupAttendance(
       dialog.close();
       onBackStateChange();
       render();
+      const activeContent = state.active === 'management' ? historyContent : content;
+      // IDs come from portable data; compare them directly rather than building selectors.
+      const row = [...(activeContent?.querySelectorAll?.('[data-id]') || [])]
+        .find(item => item.dataset.id === classId);
+      animateChange(row?.querySelector('.class-status'));
     } catch (error) {
       state.attendance = updated;
       dirty = true;

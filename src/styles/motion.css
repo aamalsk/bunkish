@@ -1,0 +1,61 @@
+/* Short, shared motion. Visibility and input never wait for an animation. */
+:root {
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-ease: cubic-bezier(.2, .7, .3, 1);
+}
+
+@keyframes ui-enter {
+  from { opacity: .55; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ui-backdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Animate the persistent screen, not content replaced by refreshes. */
+main:not([hidden]), .welcome-screen {
+  animation: ui-enter var(--motion-normal) var(--motion-ease);
+}
+
+dialog[open] {
+  animation: ui-enter var(--motion-normal) var(--motion-ease);
+}
+
+dialog[open]::backdrop {
+  animation: ui-backdrop var(--motion-normal) ease-out;
+}
+
+button {
+  transition: transform var(--motion-fast) var(--motion-ease),
+    opacity var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+
+button:enabled:active {
+  transform: scale(.98);
+}
+
+.settings-toggle {
+  transition: background-color var(--motion-normal) ease-out;
+}
+
+.settings-toggle-thumb {
+  transition: transform var(--motion-normal) var(--motion-ease);
+}
+
+/* Also cover native disclosure sections without timing their open/close state. */
+details[open] > :not(summary) {
+  animation: ui-enter var(--motion-normal) var(--motion-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

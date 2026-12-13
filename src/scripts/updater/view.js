@@ -11,7 +11,7 @@ export function updatesSettings(updater, canSave) {
     <button class="settings-row settings-option" data-settings-action="check-updates" ${updater.active || updater.state.mode === 'checking' ? 'disabled' : ''}><span class="settings-option-label">${icon('refresh-ccw')}<span>${updater.state.mode === 'checking' ? 'Checking for updates…' : 'Check for updates'}</span></span></button>
     <button class="settings-row settings-option" data-settings-action="toggle-updates" role="switch" aria-checked="${updater.enabled}" aria-labelledby="updates-label" aria-describedby="updates-description" ${!canSave || updater.saving || updater.active ? 'disabled' : ''}>
       <span class="settings-option-label">${icon('clock-check')}<span><span id="updates-label">Auto check updates</span><small id="updates-description" class="settings-preference-description">Bunkish checks for updates once every 72 hours when opened.${!canSave ? ' Select a data folder to save this preference.' : ''}</small></span></span>
-      <span class="settings-toggle" aria-hidden="true"></span>
+      <span class="settings-toggle" aria-hidden="true"><span class="settings-toggle-thumb"></span></span>
     </button></div>`;
 }
 

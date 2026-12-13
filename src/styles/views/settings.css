@@ -134,8 +134,7 @@
   background: var(--muted);
 }
 
-.settings-toggle::before {
-  content: '';
+.settings-toggle-thumb {
   display: block;
   width: 20px;
   height: 20px;
@@ -147,7 +146,7 @@
   background: var(--green);
 }
 
-[aria-checked="true"] > .settings-toggle::before {
+[aria-checked="true"] > .settings-toggle > .settings-toggle-thumb {
   transform: translateX(18px);
 }
 

@@ -1,3 +1,4 @@
+import { animateChange } from '../motion.js';
 import {
   DAYS, ICONS, clone, newTimetable, newId, validateSubject, validateClass,
   validateTimetable, defaultClasses, sortClasses, removeSubject, copyDay,
@@ -62,11 +63,13 @@ export function setupTimetable(
   }
 
   function go(stage, day = state.day) {
+    const changed = stage !== state.stage || day !== state.day;
     state.stage = stage;
     state.day = day;
     state.message = '';
     draft();
     render({ focus: true });
+    if (changed && state.active === 'timetable') animateChange(content);
     if (state.active === 'timetable') view.scrollTo?.(0, 0);
   }
 

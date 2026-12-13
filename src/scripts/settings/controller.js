@@ -1,3 +1,4 @@
+import { animateChange, readSwitchMotion, restoreSwitchMotion } from '../motion.js';
 import { escapeHtml, icon } from '../timetable/render.js';
 import { updatesSettings } from '../updater/view.js';
 import { localDateIso } from '../attendance/model.js';
@@ -75,6 +76,12 @@ export function setupSettings(root, semesters, { onChange = async () => {}, onPr
   }
 
   function render() {
+    const switches = readSwitchMotion(content);
+    renderContent();
+    restoreSwitchMotion(content, switches);
+  }
+
+  function renderContent() {
     if (semesters.connectionUncertain || semesters.connectionUnavailable) {
       content.innerHTML = '<h2>Confirm your data folder</h2><p role="alert">The active folder connection could not be confirmed. Attendance recommendations and dataset operations are paused. Open or reconnect a folder to continue.</p><button class="settings-row" data-settings-action="storage">Select data folder</button>';
       if (message) content.innerHTML += `<p class="settings-message" role="status">${escapeHtml(message)}</p>`;
@@ -96,7 +103,7 @@ export function setupSettings(root, semesters, { onChange = async () => {}, onPr
     </div><div class="settings-list general-settings-list">
       <button type="button" class="settings-row" data-settings-action="toggle-unverified" role="switch" aria-checked="${preferences.treatUnverifiedAsPresent !== false}" aria-labelledby="unverified-label" aria-describedby="unverified-description">
         <span><span id="unverified-label">Treat unverified as present</span><small id="unverified-description" class="settings-preference-description">When enabled, unverified classes count as present in attendance calculations.</small></span>
-        <span class="settings-toggle" aria-hidden="true"></span>
+        <span class="settings-toggle" aria-hidden="true"><span class="settings-toggle-thumb"></span></span>
       </button></div>` : page === 'semesters' ? `<div class="workflow-heading">
       <button class="icon-button" data-settings-action="back" aria-label="Back to Settings">${icon('back')}</button>
       <h2 data-screen-heading tabindex="-1">Semesters</h2>
@@ -154,9 +161,11 @@ export function setupSettings(root, semesters, { onChange = async () => {}, onPr
   }
 
   function showMainPage() {
+    const changed = page !== 'settings';
     page = 'settings';
     message = '';
     render();
+    if (changed) animateChange(content);
     content.querySelector('[data-screen-heading]')?.focus();
   }
 
@@ -225,9 +234,11 @@ export function setupSettings(root, semesters, { onChange = async () => {}, onPr
       if (action === 'check-updates') { await getUpdater()?.check(true); return; }
       if (action === 'toggle-updates') { await getUpdater()?.toggle(); return; }
       if (action === 'semesters' || action === 'general' || action === 'storage-backup' || action === 'updates') {
+        const changed = page !== action;
         page = action;
         message = '';
         render();
+        if (changed) animateChange(content);
         content.querySelector('[data-screen-heading]')?.focus();
       } else if (action === 'back') {
         showMainPage();
