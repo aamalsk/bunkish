@@ -7,7 +7,10 @@ components are reproduced once, with their associated attributions.
 
 Prepared from the supplied pre-release dependency audit. This is a draft
 pending verification against the actual release APK, resolved dependency
-artifacts and original icon/asset sources. See the verification note at the end.
+artifacts and launcher/splash asset sources. Inline icon sources are recorded
+in public/licenses/icon-sources.json; the complete applicable icon licenses
+in public/licenses/ are copied into the built app. See the verification note
+at the end.
 
 
 ============================================================================
@@ -18,16 +21,17 @@ Capacitor core, Android runtime and native bridge 8.6.3
 Copyright (c) 2017-present Drifty Co.
 https://github.com/ionic-team/capacitor/blob/8.6.3/LICENSE
 
-Tabler Icons (exact source revision not established)
+Tabler Icons (retained school and restore drawings)
 Copyright (c) 2020-2026 Paweł Kuna
-https://github.com/tabler/tabler-icons/blob/main/LICENSE
-Attribution from upstream main; confirm against the copied icon revision.
+https://github.com/tabler/tabler-icons/blob/e38c1c2c9bce814509e68e0da4c02e1438d9231c/LICENSE
+Drawings match the comparison revision; original import revision is unknown.
+Complete upstream license: public/licenses/tabler.txt
 
-Feather-derived Lucide icons (exact source revision not established)
+Feather-derived Lucide icons (see the per-icon inventory)
 Copyright (c) 2013-present Cole Bemis
-https://github.com/lucide-icons/lucide/blob/main/LICENSE
-Attribution from the current upstream Lucide license; confirm against the
-copied icon revision. The ISC section also applies to Lucide as appropriate.
+https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE
+The complete combined ISC/MIT license is in public/licenses/lucide.txt.
+The ISC section also applies to Lucide as appropriate.
 
 Vite 8.4.0 (injected runtime code only)
 Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
@@ -335,11 +339,17 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0.txt
 3. ISC LICENSE
 ============================================================================
 
-Lucide Icons (exact source revision not established)
+Lucide Icons (new copies and retained drawings; see the per-icon inventory)
 Copyright (c) 2026 Lucide Icons and Contributors
-https://github.com/lucide-icons/lucide/blob/main/LICENSE
-Attribution from upstream main; confirm against the copied icon revision.
+https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE
+New copies use this immutable revision. Retained drawings use documented
+comparison revisions; their original import revisions are unknown.
 Feather-derived icons are subject to the MIT notice in section 1.
+
+Historical Lucide archive-restore (retained as archive-arrow-up)
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE
+Complete upstream notice: public/licenses/lucide-0.468.0.txt
 
 ISC License
 
@@ -391,6 +401,67 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ============================================================================
+5. CHROMIUM BSD-3-CLAUSE LICENSE
+============================================================================
+
+Chromium support library boundary interfaces and utilities, repackaged in
+AndroidX WebKit 1.14.0 (org.chromium.support_lib_boundary and its util package).
+AndroidX's Apache 2.0 license and notices in section 2 continue to apply.
+
+Verified artifacts from Google's Maven repository:
+https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.14.0/webkit-1.14.0.aar
+SHA-256: 265604786ea1c9679e3f860f7f13072375c141f46db9092ed8ef5ecd599a516d
+https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.14.0/webkit-1.14.0-sources.jar
+SHA-256: 714bc9cebdba29d5e336e026367c50ff235bd0090e1949efcbd81537a213176e
+
+The AAR's META-INF/androidx/webkit/webkit/LICENSE.txt contains Apache 2.0.
+The matching source archive additionally contains the following distinct
+Chromium copyright notices, reproduced verbatim from its source headers:
+
+// Copyright 2018 The Chromium Authors
+// Copyright 2019 The Chromium Authors
+// Copyright 2020 The Chromium Authors
+// Copyright 2022 The Chromium Authors
+// Copyright 2023 The Chromium Authors
+// Copyright 2024 The Chromium Authors
+// Copyright 2025 The Chromium Authors
+
+Those headers refer to Chromium's LICENSE. The full upstream text below
+is reproduced verbatim, including its own copyright notice, from:
+https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60/LICENSE
+The boundary utility BoundaryInterfaceReflectionUtil.java at that revision
+matches the 1.14.0 source archive byte for byte:
+https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60/android_webview/support_library/boundary_interfaces/src/org/chromium/support_lib_boundary/util/BoundaryInterfaceReflectionUtil.java
+
+// Copyright 2015 The Chromium Authors
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//    * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//    * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//    * Neither the name of Google LLC nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+============================================================================
 RELEASE VERIFICATION NOTE (not an upstream license)
 
 The supplied audit did not enumerate the 46 external Android runtime
@@ -399,8 +470,9 @@ resolved artifact for required license and NOTICE material and add anything
 missing, including repackaged code. The Kotlin compiler-only NOTICE is not
 included because the compiler was not identified as shipped in the APK.
 
-Confirm the exact Lucide/Feather/Tabler revisions and retain all original
-applicable notices (including older copyright dates if applicable). Verify
+Inline icon sources, retained modifications and applicable notices are
+documented in public/licenses/icon-sources.json. New copies are pinned;
+retained drawings do not have recorded original import revisions. Verify
 the provenance and licensing of launcher and splash PNGs. Confirm the
 runtime helper(s) actually present in the built web assets. No claim of
 verified asset ownership or exhaustive release compliance is made here.

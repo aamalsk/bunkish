@@ -18,7 +18,8 @@
   width: 68px;
   height: 68px;
   color: var(--green);
-  stroke-width: 3.5;
+  /* Preserve the former 64-unit calendar's line weight on Lucide's 24-unit grid. */
+  stroke-width: 1.3125;
 }
 
 .timetable-empty h3 {

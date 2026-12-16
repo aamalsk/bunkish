@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+const drawingHash = markup => createHash('sha256')
+  .update(markup.trim().split(/\r?\n/).map(line => line.trim()).join('\n')).digest('hex');
+const inventory = JSON.parse(await read('public/licenses/icon-sources.json'));
+
+test('all existing icon IDs and welcome drawings have matching provenance records', async () => {
+  const library = await read('src/components/icons.html');
+  const symbols = [...library.matchAll(/<symbol id="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g)];
+  const expectedIds = [
+    'refresh-ccw-dot', 'refresh-ccw', 'badge-info', 'clock-check', 'sliders-horizontal',
+    'calendar-check', 'calendar-add', 'chart', 'shield', 'info', 'check', 'clock',
+    'chevron', 'code', 'database', 'sigma', 'target', 'calendar', 'sliders', 'settings',
+    'school', 'folder-open', 'folder-symlink', 'archive', 'archive-arrow-up',
+    'storage-database', 'restore', 'back', 'arrow', 'plus', 'close', 'down', 'copy',
+    'calendar-outline', 'more',
+  ];
+  assert.deepEqual(symbols.map(([, id]) => id), expectedIds);
+  assert.equal(inventory.icons.length, 37);
+  assert.equal(new Set(inventory.icons.map(icon => icon.id ?? icon.key)).size, 37);
+
+  for (const [, id, markup] of symbols) {
+    const record = inventory.icons.find(icon => icon.id === id);
+    assert.ok(record, id);
+    assert.equal(drawingHash(markup), record.drawing_sha256, id);
+  }
+
+  const welcome = await read('src/views/welcome.html');
+  const directDrawings = [...welcome.matchAll(/<svg\b[^>]*>([\s\S]*?)<\/svg>/g)]
+    .filter(([, markup]) => markup.includes('<path'));
+  const welcomeRecords = inventory.icons.filter(icon => icon.file === 'src/views/welcome.html');
+  assert.equal(directDrawings.length, 2);
+  assert.deepEqual(directDrawings.map(([, markup]) => drawingHash(markup)),
+    welcomeRecords.map(icon => icon.drawing_sha256));
+
+  const replacements = inventory.icons.filter(icon => icon.action === 'replaced');
+  assert.equal(replacements.length, 25);
+  for (const icon of replacements) {
+    assert.equal(icon.library, 'Lucide');
+    assert.match(icon.upstream_revision, /^[a-f0-9]{40}$/);
+    assert.equal(icon.source,
+      `https://github.com/lucide-icons/lucide/blob/${icon.upstream_revision}/icons/${icon.upstream_name}.svg`);
+    assert.match(icon.upstream_svg_sha256, /^[a-f0-9]{64}$/);
+  }
+});
+
+test('every icon points to complete notices in the public build assets', async () => {
+  for (const icon of inventory.icons) {
+    assert.ok(icon.licenses.length, icon.id ?? icon.key);
+    for (const file of icon.license_files) {
+      assert.ok(inventory.license_sources[file], file);
+      const notice = await read(`public/${file}`);
+      assert.match(notice, /Copyright/);
+      assert.match(notice, /Permission to use, copy, modify|Permission is hereby granted/);
+      assert.match(notice, /THE SOFTWARE IS PROVIDED/);
+    }
+  }
+  const lucide = await read('public/licenses/lucide.txt');
+  assert.match(lucide, /Lucide Icons and Contributors/);
+  assert.match(lucide, /The MIT License \(MIT\)/);
+  assert.match(lucide, /Cole Bemis/);
+});

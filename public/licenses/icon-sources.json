@@ -1,0 +1,692 @@
+{
+  "description": "Source and license inventory for all 35 shared icons and both direct welcome icons. Source revisions pin comparisons and new copies, not undocumented historical import dates.",
+  "drawing_hash_format": "SHA-256 of UTF-8 drawing markup, trimming each line and joining with LF. Welcome drawing markup is compacted between elements.",
+  "license_sources": {
+    "licenses/lucide.txt": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE",
+    "licenses/lucide-0.468.0.txt": "https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE",
+    "licenses/tabler.txt": "https://github.com/tabler/tabler-icons/blob/e38c1c2c9bce814509e68e0da4c02e1438d9231c/LICENSE"
+  },
+  "icons": [
+    {
+      "id": "refresh-ccw-dot",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "refresh-ccw-dot",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/refresh-ccw-dot.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "All path/line/circle attributes match upstream; SVG wrapper replaced by symbol.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "7147d06988566f52a71e758938a03e6f79928febb17d35eafa68f598d45479e7"
+    },
+    {
+      "id": "refresh-ccw",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "refresh-ccw",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/refresh-ccw.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "All path/line/circle attributes match upstream; SVG wrapper replaced by symbol.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "b8f76fd89df0661b5e04e3e859e1748bd68b344604c7605c813371eb5d6aa803"
+    },
+    {
+      "id": "badge-info",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "badge-info",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/badge-info.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "All path/line/circle attributes match upstream; SVG wrapper replaced by symbol.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "d5c84bc95c10acee9c9a9189e7bd8898bfc9909cf05c7a5e856827504e20d848"
+    },
+    {
+      "id": "clock-check",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "clock-check",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/clock-check.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "All path/line/circle attributes match upstream; SVG wrapper replaced by symbol.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "ff4661d72b5148be909a16dc5f33f647ca0965fd036ca59d54064a79d116dead"
+    },
+    {
+      "id": "sliders-horizontal",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "sliders-horizontal",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/sliders-horizontal.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "All path/line/circle attributes match upstream; SVG wrapper replaced by symbol.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "3052bbe7f27edc74946090b33da25882b510ef149e37b66234874c506f6079bf"
+    },
+    {
+      "id": "calendar-check",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "calendar-check",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/calendar-check.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "952b6b26c7a29e845e06f7ab1618cbbc809298e62639ae456acb1cd6da8d942e",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "c3efbd60ca740844cf6bb319e010b12e5843675dee49be5528d2ff4846458cb7"
+    },
+    {
+      "id": "calendar-add",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "calendar-plus",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/calendar-plus.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "3c670242cd8b30e89016653f320957c5a9220858a5d6d439466c8542f3b1733a",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "29539bc4123358bb947e7004f41ad722205c63703e548ee9cb8d211a6b7f233b"
+    },
+    {
+      "id": "chart",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "chart-no-axes-column",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/chart-no-axes-column.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "5dfd8fc5b5417dad858991de4969c3fe1c4a466104d0880a15b691ff7c5b1f12",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "e079f93a2089f830d621ba6f5955eefa14e3b01ab726238317390cba0808750a"
+    },
+    {
+      "id": "shield",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "shield-check",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/shield-check.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "8d4fcdbde5bba4abb1a2f6fe53e37ceb6343a1d5449a9d88f6f97c1971d26c4e",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "a7a0a1413d1fb2830bbfb45603e4e9549bf4dcc86bfeb8e58cac755ebd69473e"
+    },
+    {
+      "id": "info",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "info",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/info.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "bc977a64eb96f3e9c1041ffd09a3fceb70e3e65c02b571f76064062ed31f3cb9",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "0ea9321bf040d3bf8c1427d72cfb26eb5dfe0eafb961ef7fb7844128c9f016d8"
+    },
+    {
+      "id": "check",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "check",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/check.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "7f33acc9a77a61659531044525fc008edebe215bf4dcf1c789c8674ad3277db0",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "b1fae48e85719ffb4fc7c4bad64bdd2417de1911186b00482e8bb2df73983c2d"
+    },
+    {
+      "id": "clock",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "clock",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/clock.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "e9d3e3acf4d1c280fcf8092293439dc0a4756a908ceb859de144b12451cd1cb9",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "4715606e0dd68320192472132b962a0b3bad56495f486ebe2ee37632f064b832"
+    },
+    {
+      "id": "chevron",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "chevron-right",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/chevron-right.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "2758143d7b2434e4aa7307dfd34405c87909ff4052f21b5f3f40d45224b4f19b",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "2273536ef4a19417a74dc6147416f288f4540101ace2cf962d808af39e1a5fa4"
+    },
+    {
+      "id": "code",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "code",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/code.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "83235d4a0352d74234f949c9fc23f89c65ff165f1b6d54a90e5f0ea5bfc2c3d7",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "f78ed4d8ff44b1474b72201425f43370c46724b7f43ab88b7c83b6479f6ae053"
+    },
+    {
+      "id": "database",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "database",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/database.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "a5d696dc23193e57d62f0ad12852b5ba790c76ab3764483529a74ca1cf27abe0",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "b0fc7d3622de721da97957d43c830727befa8b08e458d27a58935beaae39674f"
+    },
+    {
+      "id": "sigma",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "sigma",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/sigma.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "4479d09dc10cbfcefc7f112ce6fd825da57779aa60d6d83f62882aa78421da18",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "2cfdf87791b44a2e7f583bd92a64a0d558a4d2183e0a62b9f9fd70c4c0adcc0c"
+    },
+    {
+      "id": "target",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "target",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/target.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "96a6b16628825a1a207a77e9a5818f74c3e74ea3664783ff5c2a44e6347b90df",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "275a5eebbede7a374a5ef54a22d3b41febe026385c2889aaf84edebac54e6ce2"
+    },
+    {
+      "id": "calendar",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "calendar-days",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/calendar-days.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "9330eb8d7c4989e97b6361314abbf02953243c602874725c9e58ceca00da3bd7",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "4cf18505005fade0c947ec3f00f2dc37d62e65182d5c790e3c135481bd2bde0a"
+    },
+    {
+      "id": "sliders",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "sliders-horizontal",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/sliders-horizontal.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "e43a00e5eb684e6cbb61083bed2528d7a3fa5f265693eb2b5f314cd432aa65f4",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "7ea9cf51c55367a0f101fae4ae1b621508b5c7e0c9c0ab9848401c7a80505050"
+    },
+    {
+      "id": "settings",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "settings",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/settings.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "0ae27fd0f81999229e3127ac96c5b32edfea448e291d509e76212b917551d66b",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "49ae37e807dd0827fc93f21c60def4939c032d849229fe3d09ad119a7e0b616b"
+    },
+    {
+      "id": "school",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Tabler",
+      "upstream_name": "school",
+      "upstream_revision": "e38c1c2c9bce814509e68e0da4c02e1438d9231c",
+      "source": "https://github.com/tabler/tabler-icons/blob/e38c1c2c9bce814509e68e0da4c02e1438d9231c/icons/outline/school.svg",
+      "licenses": [
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/tabler.txt"
+      ],
+      "adaptation": "All path strings match upstream exactly.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "f4e569e089290193fac245f14666ba536340c3f63641e332cf7dabeca233cbc5"
+    },
+    {
+      "id": "folder-open",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "folder-open",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/folder-open.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "Single distinctive path matches upstream except local V6 replaces V5. Also checked tags 0.300.0, 0.400.0, 0.468.0, 0.577.0.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "11560c7043e9baf3bc331739d565e25ba07231257d6e7bb02866dfe45de1bb28"
+    },
+    {
+      "id": "folder-symlink",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "folder-symlink",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/folder-symlink.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "Distinctive folder-tab decimal sequence and link arrow match Lucide; folder start, top, lower-right gap and lower-left stem differ. Not an exact match to current or sampled historical releases.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "0860f78dfb0ded0d42052e333f1c296768a0da04e29506447fc3f3196441547a"
+    },
+    {
+      "id": "archive",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "archive",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/archive.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "Same rect and drawing commands; two upstream paths concatenated at a move command.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "5b85deb81d2fce5ee0d451e456223571faa1354554a809a910e59ecec6d3a69f"
+    },
+    {
+      "id": "archive-arrow-up",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "archive-restore",
+      "upstream_revision": "0.468.0",
+      "source": "https://github.com/lucide-icons/lucide/blob/0.468.0/icons/archive-restore.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide-0.468.0.txt"
+      ],
+      "adaptation": "Matches Lucide 0.468.0 archive-restore: paths concatenated, subpath move encoded relatively. Current archive-arrow-up has arrow tip y=13 rather than local/historical y=12.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "fbbcfe8d36d45bd620f1bbaf657b0d95790cb1ee49aed1c1dca83cacb3da5834"
+    },
+    {
+      "id": "storage-database",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Lucide",
+      "upstream_name": "database",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/database.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "adaptation": "Same ellipse and drawing commands; two upstream paths concatenated at a move command.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "6012349749a35811b489c879535ff12c99674b8f5cbd66ee0f42efa7efd39211"
+    },
+    {
+      "id": "restore",
+      "file": "src/components/icons.html",
+      "action": "retained",
+      "library": "Tabler",
+      "upstream_name": "restore",
+      "upstream_revision": "e38c1c2c9bce814509e68e0da4c02e1438d9231c",
+      "source": "https://github.com/tabler/tabler-icons/blob/e38c1c2c9bce814509e68e0da4c02e1438d9231c/icons/outline/restore.svg",
+      "licenses": [
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/tabler.txt"
+      ],
+      "adaptation": "All path strings match upstream exactly.",
+      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
+      "drawing_sha256": "42da4f71dc8baa1ced91663dddfd576eecb3866f6f876491e22f435cf018a997"
+    },
+    {
+      "id": "back",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "arrow-left",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/arrow-left.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "c5f4b88076108eb1a0d95336e1aa7e7bb1419a3a92af96f6247d88cd3456f933",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "d8307235bf3c81a873b6f9b9f14e68840bfa2b74c13327918b9ee5f1f3da22ba"
+    },
+    {
+      "id": "arrow",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "arrow-right",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/arrow-right.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "288397fdb73bb4f783cf9eabb726ff47357df1d4e3f1201dd748090579f108b9",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "d0371cc3b0047cef77366619856d6fe665d50d3b9d5dbbf293f355fe787ff724"
+    },
+    {
+      "id": "plus",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "plus",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/plus.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "7f6af73bf1ff6c4bca3f18351c8d1bdec6749c0c2530c4de5da85d520c21df17",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "f6ef2f3d33ebab26c0f713d1f75c58c8c0b4b653b4ed730730e8c726b203a1b6"
+    },
+    {
+      "id": "close",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "x",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/x.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "4a9cdab38fbb96162e7dace28e33f4ca0e49d8963a6162abc3d4691b7d675117",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "54b9a9ab21cce136fc36d2f04a996a7ef4e6f6bbf2c5c7a6718b9b052ce58b2a"
+    },
+    {
+      "id": "down",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "chevron-down",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/chevron-down.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "66ea878e72ed3488bb3b464c39dfdccee8d1f78e560dccea40e5e12da0e87e87",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "ff92e9c43a316c6e5364cff78e2636078b26ae26af90fb9b10a0eac642c1fa44"
+    },
+    {
+      "id": "copy",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "copy",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/copy.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "ea80e566c7a12628a447cb53179b19aea4f60b9143e2becd0d0f20bf260e5718",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "afde50169b92c19d2c8ad4901379ee2ab81a8711f446e7a80617fb74d46fdca3"
+    },
+    {
+      "id": "calendar-outline",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "calendar",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/calendar.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "312ac8e715ac2b71bcc942dec2e8de9c1929085474f08885af35b563f6aa7a0b",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "4aeb4e605bf9fd0a37977c9aabd5de29c913050e064435f0dc1aaee973c7d1cb"
+    },
+    {
+      "id": "more",
+      "file": "src/components/icons.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "ellipsis-vertical",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/ellipsis-vertical.svg",
+      "licenses": [
+        "ISC",
+        "MIT"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "655ee2104d9540cc9377c83f3b9fea628d78d9f4e1cdca7c1b36e952599944d7",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "drawing_sha256": "242d19e7a9fff3a345f4d7ddf32e5ef1d616081b549120074113b6a15b0715e3"
+    },
+    {
+      "key": "welcome-updates",
+      "file": "src/views/welcome.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "refresh-cw",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/refresh-cw.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "2e10dd403c85a24f163d59fc6151aa21147fe9402e1305dfc8979208caee8944",
+      "drawing_sha256": "5bfd14094a059e31b3ef044d969defe27343663af6fc1b453c0a94730942dfe0",
+      "adaptation": "Unmodified upstream drawing elements, compacted between elements, inside the existing SVG wrapper."
+    },
+    {
+      "key": "welcome-data-preservation",
+      "file": "src/views/welcome.html",
+      "action": "replaced",
+      "library": "Lucide",
+      "upstream_name": "shield-check",
+      "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
+      "source": "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons/shield-check.svg",
+      "licenses": [
+        "ISC"
+      ],
+      "license_files": [
+        "licenses/lucide.txt"
+      ],
+      "upstream_svg_sha256": "8d4fcdbde5bba4abb1a2f6fe53e37ceb6343a1d5449a9d88f6f97c1971d26c4e",
+      "drawing_sha256": "2ac23312d7b1669c5a1a79107fe320417b629e76782cf2000c05bad1369fda33",
+      "adaptation": "Unmodified upstream drawing elements, compacted between elements, inside the existing SVG wrapper."
+    }
+  ]
+}

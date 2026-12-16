@@ -1,8 +1,14 @@
 apply plugin: 'com.android.application'
 
+def bundledThirdPartyNotices = tasks.register('bundleThirdPartyNotices', Sync) {
+    from rootProject.file('../THIRD_PARTY_LICENSES.txt')
+    into layout.buildDirectory.dir('generated/thirdPartyNotices')
+}
+
 android {
     namespace = "com.bunkish.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/thirdPartyNotices'))
     defaultConfig {
         applicationId "com.bunkish.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -22,6 +28,10 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn bundledThirdPartyNotices
 }
 
 repositories {
