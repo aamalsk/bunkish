@@ -38,7 +38,15 @@ test('all existing icon IDs and welcome drawings have matching provenance record
     welcomeRecords.map(icon => icon.drawing_sha256));
 
   const replacements = inventory.icons.filter(icon => icon.action === 'replaced');
-  assert.equal(replacements.length, 25);
+  assert.equal(replacements.length, 27);
+  const retained = inventory.icons.filter(icon => icon.action === 'retained');
+  assert.deepEqual(retained.map(icon => icon.id), [
+    'refresh-ccw-dot', 'refresh-ccw', 'badge-info', 'clock-check', 'sliders-horizontal',
+    'school', 'archive', 'archive-arrow-up', 'storage-database', 'restore',
+  ]);
+  for (const icon of retained) {
+    assert.match(icon.provenance_note, /Comparison revision; original import revision is not recorded/);
+  }
   for (const icon of replacements) {
     assert.equal(icon.library, 'Lucide');
     assert.match(icon.upstream_revision, /^[a-f0-9]{40}$/);

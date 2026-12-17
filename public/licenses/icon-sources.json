@@ -481,7 +481,7 @@
     {
       "id": "folder-open",
       "file": "src/components/icons.html",
-      "action": "retained",
+      "action": "replaced",
       "library": "Lucide",
       "upstream_name": "folder-open",
       "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
@@ -492,18 +492,19 @@
       "license_files": [
         "licenses/THIRD_PARTY_LICENSES.txt"
       ],
-      "adaptation": "Single distinctive path matches upstream except local V6 replaces V5. Also checked tags 0.300.0, 0.400.0, 0.468.0, 0.577.0.",
-      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
-      "drawing_sha256": "11560c7043e9baf3bc331739d565e25ba07231257d6e7bb02866dfe45de1bb28",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "provenance_note": "Copied from the pinned official upstream revision in this change. The previous drawing's historical import version is unknown; this revision identifies the replacement source.",
+      "drawing_sha256": "246593aa16c23a474202507af81083866ffd565437f2455c69897fb8e1b4a1a1",
       "license_section": "2.1",
       "upstream_license_sources": [
         "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE"
-      ]
+      ],
+      "upstream_svg_sha256": "ee57452b40e71df310214091dd9da1941a397c83197b8ff8d7ae66dd4242578b"
     },
     {
       "id": "folder-symlink",
       "file": "src/components/icons.html",
-      "action": "retained",
+      "action": "replaced",
       "library": "Lucide",
       "upstream_name": "folder-symlink",
       "upstream_revision": "4efd7845f98665cbc764c055fa90f3ac526ffc90",
@@ -514,13 +515,14 @@
       "license_files": [
         "licenses/THIRD_PARTY_LICENSES.txt"
       ],
-      "adaptation": "Distinctive folder-tab decimal sequence and link arrow match Lucide; folder start, top, lower-right gap and lower-left stem differ. Not an exact match to current or sampled historical releases.",
-      "provenance_note": "Comparison revision; original import revision is not recorded. Existing drawing retained unchanged.",
-      "drawing_sha256": "0860f78dfb0ded0d42052e333f1c296768a0da04e29506447fc3f3196441547a",
+      "adaptation": "Unmodified upstream drawing elements in a symbol; official viewBox; existing application CSS controls size, color and stroke.",
+      "provenance_note": "Copied from the pinned official upstream revision in this change. The previous drawing's historical import version is unknown; this revision identifies the replacement source.",
+      "drawing_sha256": "f035b51bf89ff2a40dbbe5d0840dba2323c489e56f8d8629b23aa96d8916ae0f",
       "license_section": "2.1",
       "upstream_license_sources": [
         "https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE"
-      ]
+      ],
+      "upstream_svg_sha256": "27ad4cd394ec48540b479d1e6df61c1796f9e1a77cb5ec7a4012aad8c6a08fba"
     },
     {
       "id": "archive",
