@@ -1,54 +1,56 @@
 BUNKISH - THIRD-PARTY LICENSES AND NOTICES
 
-Bunkish's own code is licensed under GPL-3.0; see the separate LICENSE file.
-The following notices apply to the identified third-party components and
-portions of code incorporated in Bunkish. License texts common to multiple
-components are reproduced once, with their associated attributions.
+Bunkish's own code is licensed under GPL-3.0; see the separate repository
+LICENSE, also bundled unchanged as licenses/BUNKISH_LICENSE.txt.
+These notices apply to third-party code and assets distributed with Bunkish.
+They do not replace or change Bunkish's own license.
 
-Prepared from the supplied pre-release dependency audit. This is a draft
-pending verification against the actual release APK, resolved dependency
-artifacts and launcher/splash asset sources. Inline icon sources are recorded
-in public/licenses/icon-sources.json; the complete applicable icon licenses
-in public/licenses/ are copied into the built app. See the verification note
-at the end.
+This inventory covers the resolved Android release runtime, bundled web code,
+inline icons, and Android launcher and splash resources. Identical terms are
+reproduced once with all associated notices retained. Upstream text is kept
+verbatim, including project-specific Apache license appendices.
 
+Icon licenses and copyright notices are consolidated in section 2. Paths
+beginning with licenses/ are relative to the app's bundled public assets.
+Per-icon provenance and adaptations are recorded in licenses/icon-sources.json.
 
 ============================================================================
-1. MIT LICENSE
+1. CAPACITOR AND EMITTED WEB RUNTIME CODE - MIT
 ============================================================================
 
-Capacitor core, Android runtime and native bridge 8.6.3
-Copyright (c) 2017-present Drifty Co.
-https://github.com/ionic-team/capacitor/blob/8.6.3/LICENSE
+Capacitor core, Android runtime, native bridge and Android template 8.6.3.
+The launcher/splash PNGs and launcher XML resources match the upstream
+android-template at this version byte for byte. This identifies their source;
+it does not assert independent Bunkish ownership of the template artwork.
+Source: https://github.com/ionic-team/capacitor/tree/8.6.3/android-template
 
-Tabler Icons (retained school and restore drawings)
-Copyright (c) 2020-2026 Paweł Kuna
-https://github.com/tabler/tabler-icons/blob/e38c1c2c9bce814509e68e0da4c02e1438d9231c/LICENSE
-Drawings match the comparison revision; original import revision is unknown.
-Complete upstream license: public/licenses/tabler.txt
+Vite 8.4.0 and Rolldown 1.3.4 contribute the emitted module-preload polyfill.
+Their build-time dependency graphs are not included in this runtime inventory.
+The polyfill derives from es-module-shims by Guy Bedford. The 0.12.1 license
+below supplies the complete upstream notice; this is a license-text source,
+not a claim that the polyfill imported that particular release.
 
-Feather-derived Lucide icons (see the per-icon inventory)
-Copyright (c) 2013-present Cole Bemis
-https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE
-The complete combined ISC/MIT license is in public/licenses/lucide.txt.
-The ISC section also applies to Lucide as appropriate.
-
-Vite 8.4.0 (injected runtime code only)
-Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
-https://github.com/vitejs/vite/blob/v8.4.0/LICENSE
-
-Rolldown 1.3.4 (injected runtime code only)
-Copyright (c) 2024-present VoidZero Inc. & Contributors
-https://github.com/rolldown/rolldown/blob/v1.3.4/LICENSE
-Upstream references additional third-party licenses at:
-https://github.com/rolldown/rolldown/blob/main/THIRD-PARTY-LICENSE
-
-Module-preload polyfill (derived from es-module-shims)
-Copyright (C) 2018-2021 Guy Bedford
-https://github.com/rolldown/rolldown/blob/v1.3.4/crates/rolldown_plugin_vite_module_preload_polyfill/README.md
-
+The following MIT terms are identical for Capacitor, Vite and Rolldown.
+Their original headings and copyright notices follow:
+Source: https://raw.githubusercontent.com/ionic-team/capacitor/8.6.3/LICENSE
 MIT License
 
+Copyright (c) 2017-present Drifty Co.
+
+
+Source: https://raw.githubusercontent.com/vitejs/vite/v8.4.0/LICENSE
+MIT License
+
+Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
+
+
+Source: https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE
+MIT License
+
+Copyright (c) 2024-present VoidZero Inc. & Contributors
+
+
+Common MIT terms (verbatim):
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -67,71 +69,271 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Additional text from the Rolldown license (verbatim):
+
+end of terms and conditions
+
+The licenses of externally maintained libraries from which parts of the Software is derived are listed [here](https://github.com/rolldown/rolldown/blob/main/THIRD-PARTY-LICENSE).
+
+Module-preload polyfill / es-module-shims - complete MIT license
+Source: https://raw.githubusercontent.com/guybedford/es-module-shims/0.12.1/LICENSE
+MIT License
+-----------
+
+Copyright (C) 2018-2021 Guy Bedford
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
 ============================================================================
-2. APACHE LICENSE, VERSION 2.0
+2. INLINE ICONS - ISC AND MIT
 ============================================================================
 
-AndroidX libraries and transitive AndroidX components
-Copyright holders include The Android Open Source Project.
-https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt
-Individual artifact versions and NOTICE files require release verification.
+The 35 shared icons and two welcome drawings are derived from Lucide and
+Tabler, as itemized in licenses/icon-sources.json. New copies are pinned to
+immutable revisions. For retained drawings, comparison revisions identify
+matching geometry; original import revisions were not recorded. Local
+adaptations are disclosed per icon, including the modified folder-symlink.
+No undocumented historical import revision is asserted.
 
-Apache Cordova Android 14.0.1
-Copyright 2015-2020 The Apache Software Foundation
-https://github.com/apache/cordova-android/tree/14.0.1
-Complete upstream NOTICE reproduced below.
+All icon copyright notices, the Feather-derived icon list, and applicable
+terms are included below. Identical MIT terms are reproduced in section 1;
+identical ISC terms are reproduced in section 2.1. These shared terms apply
+with each corresponding copyright notice.
 
-Kotlin standard library 2.0.21
-Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/COPYRIGHT.txt
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/LICENSE.txt
+2.1 Lucide - comparison/new-copy revision
+https://github.com/lucide-icons/lucide/tree/4efd7845f98665cbc764c055fa90f3ac526ffc90
+Source: https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE
 
-Kotlin standard library - GWT-derived collections
-(C) 2007-08 Google Inc.
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/third_party/gwt_license.txt
+ISC License
 
-Kotlin standard library - Guava-derived unsigned arithmetic
-(C) 2011 The Guava Authors
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/third_party/guava_license.txt
+Copyright (c) 2026 Lucide Icons and Contributors
 
-Kotlin third-party source inventory (including Boost; see section 4):
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/README.md
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
 
-Kotlin Coroutines 1.8.1
-Copyright 2000-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.
-https://github.com/Kotlin/kotlinx.coroutines/blob/1.8.1/LICENSE.txt
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-JetBrains Annotations 23.0.0
-Copyright 2000-2016 JetBrains s.r.o.
-https://github.com/JetBrains/java-annotations/blob/23.0.0/LICENSE.txt
+---
 
-Guava ListenableFuture 1.0
-Copyright (C) 2007 The Guava Authors
-https://github.com/google/guava
-https://android.googlesource.com/platform/external/guava/+/ccce4739b51b74f55d23a752c970d2386bb80600/futures/listenablefuture1/src/com/google/common/util/concurrent/ListenableFuture.java
+The following Lucide icons are derived from the Feather project:
 
-JSpecify 1.0.0
-Copyright 2018-2020 The JSpecify Authors.
-Copyright 2022 The JSpecify Authors.
-https://github.com/jspecify/jspecify/tree/v1.0.0/src/main/java/org/jspecify/annotations
-https://github.com/jspecify/jspecify/blob/v1.0.0/LICENSE
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
 
-FlatBuffers (repackaged within AndroidX Emoji2 1.3.0)
-Copyright 2014 Google Inc. All rights reserved.
-https://github.com/google/flatbuffers
-The upstream Java FlatBufferBuilder header supplies this attribution;
-confirm the exact repackaged source version and any additional notices.
+The MIT License (MIT) (for the icons listed above)
 
-Apache Cordova Android 14.0.1 - upstream NOTICE (verbatim)
+Copyright (c) 2013-present Cole Bemis
+
+The MIT terms in section 1 apply to the Feather-derived icons listed above,
+with the preceding Cole Bemis copyright notice.
+
+2.2 Historical Lucide - retained archive-restore (local ID archive-arrow-up)
+Source: https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE
+
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+The ISC terms in section 2.1 apply with the preceding historical notice.
+The MIT terms in section 1 also apply to the Feather portions identified
+by that notice.
+
+2.3 Tabler - school and restore drawings
+Source: https://github.com/tabler/tabler-icons/blob/e38c1c2c9bce814509e68e0da4c02e1438d9231c/LICENSE
+
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
+
+The MIT terms in section 1 apply with the preceding Paweł Kuna copyright notice.
+
+============================================================================
+3. ANDROID RUNTIME COMPONENTS - APACHE LICENSE 2.0
+============================================================================
+
+Resolved external AAR/JAR artifacts (metadata-only dependency constraints and
+build/test-only tools are excluded):
+
+androidx.activity:activity:1.11.0
+androidx.annotation:annotation-experimental:1.4.1
+androidx.annotation:annotation-jvm:1.8.1
+androidx.appcompat:appcompat:1.7.1
+androidx.appcompat:appcompat-resources:1.7.1
+androidx.arch.core:core-common:2.2.0
+androidx.arch.core:core-runtime:2.2.0
+androidx.collection:collection-jvm:1.4.2
+androidx.concurrent:concurrent-futures:1.1.0
+androidx.coordinatorlayout:coordinatorlayout:1.3.0
+androidx.core:core:1.17.0
+androidx.core:core-ktx:1.17.0
+androidx.core:core-splashscreen:1.2.0
+androidx.core:core-viewtree:1.0.0
+androidx.cursoradapter:cursoradapter:1.0.0
+androidx.customview:customview:1.0.0
+androidx.drawerlayout:drawerlayout:1.0.0
+androidx.emoji2:emoji2:1.3.0
+androidx.emoji2:emoji2-views-helper:1.3.0
+androidx.fragment:fragment:1.8.9
+androidx.interpolator:interpolator:1.0.0
+androidx.lifecycle:lifecycle-common:2.6.2
+androidx.lifecycle:lifecycle-livedata:2.6.2
+androidx.lifecycle:lifecycle-livedata-core:2.6.2
+androidx.lifecycle:lifecycle-process:2.6.2
+androidx.lifecycle:lifecycle-runtime:2.6.2
+androidx.lifecycle:lifecycle-viewmodel:2.6.2
+androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2
+androidx.loader:loader:1.0.0
+androidx.profileinstaller:profileinstaller:1.4.0
+androidx.resourceinspection:resourceinspection-annotation:1.0.1
+androidx.savedstate:savedstate:1.2.1
+androidx.startup:startup-runtime:1.1.1
+androidx.tracing:tracing:1.2.0
+androidx.vectordrawable:vectordrawable:1.1.0
+androidx.vectordrawable:vectordrawable-animated:1.1.0
+androidx.versionedparcelable:versionedparcelable:1.1.1
+androidx.viewpager:viewpager:1.0.0
+androidx.webkit:webkit:1.14.0
+com.google.guava:listenablefuture:1.0
+org.apache.cordova:framework:14.0.1
+org.jetbrains:annotations:23.0.0
+org.jetbrains.kotlin:kotlin-stdlib:2.0.21
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.1
+org.jspecify:jspecify:1.0.0
+
+Versioned artifacts, matching source archives and POMs are published at:
+https://dl.google.com/dl/android/maven2/ (AndroidX)
+https://repo.maven.apache.org/maven2/ (other coordinates)
+For each coordinate group:artifact:version, the repository path is
+group/with/slashes/artifact/version/artifact-version.{aar,jar,pom};
+matching source archives use artifact-version-sources.jar.
+
+AndroidX copyright notices from the matching source archives (verbatim):
+* Copyright (C) 2006 The Android Open Source Project
+* Copyright (C) 2009 The Android Open Source Project
+* Copyright (C) 2010 The Android Open Source Project
+* Copyright (C) 2011 The Android Open Source Project
+* Copyright (C) 2012 The Android Open Source Project
+* Copyright (C) 2013 The Android Open Source Project
+* Copyright (C) 2014 The Android Open Source Project
+* Copyright (C) 2015 Google Inc.
+* Copyright (C) 2015 The Android Open Source Project
+* Copyright (C) 2016 The Android Open Source Project
+* Copyright (C) 2017 The Android Open Source Project
+* Copyright (C) 2018 The Android Open Source Project
+* Copyright (C) 2019 The Android Open Source Project
+* Copyright (C) 2020 The Android Open Source Project
+* Copyright (C) 2021 The Android Open Source Project
+* Copyright (C) 2022 The Android Open Source Project
+* Copyright (C) 2023 The Android Open Source Project
+* Copyright (C) 2024 The Android Open Source Project
+* Copyright 2015 The Android Open Source Project
+* Copyright 2016 The Android Open Source Project
+* Copyright 2017 The Android Open Source Project
+* Copyright 2018 The Android Open Source Project
+* Copyright 2019 The Android Open Source Project
+* Copyright 2020 The Android Open Source Project
+* Copyright 2021 The Android Open Source Project
+* Copyright 2022 The Android Open Source Project
+* Copyright 2023 The Android Open Source Project
+* Copyright 2024 The Android Open Source Project
+* Copyright 2025 The Android Open Source Project
+
+Apache Cordova Android 14.0.1 includes the following upstream NOTICE:
 Source: https://github.com/apache/cordova-android/blob/14.0.1/NOTICE
-
 Apache Cordova
 Copyright 2015-2020 The Apache Software Foundation
 
 This product includes software developed at
 The Apache Software Foundation (http://www.apache.org/).
 
-Full license text: https://www.apache.org/licenses/LICENSE-2.0.txt
+Kotlin standard library 2.0.21 - upstream COPYRIGHT.txt
+Source: https://raw.githubusercontent.com/JetBrains/kotlin/v2.0.21/license/COPYRIGHT.txt
+/*
+ * Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+Additional distinct copyright notices from the matching Kotlin source archive:
+* Copyright 2007 Google Inc.
+* Copyright 2010-2015 JetBrains s.r.o.
+* Copyright 2010-2016 JetBrains s.r.o.
+* Copyright 2010-2017 JetBrains s.r.o.
+* Copyright 2010-2018 JetBrains s.r.o. Use of this source code is governed by the Apache 2.0 license
+* Copyright 2010-2018 JetBrains s.r.o. and Kotlin Programming Language contributors.
+* Copyright 2010-2019 JetBrains s.r.o. and Kotlin Programming Language contributors.
+* Copyright 2010-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.
+* Copyright 2010-2021 JetBrains s.r.o. and Kotlin Programming Language contributors.
+* Copyright 2010-2022 JetBrains s.r.o. and Kotlin Programming Language contributors.
+* Copyright 2010-2023 JetBrains s.r.o. and Kotlin Programming Language contributors.
+* Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.
+
+Kotlin JVM/common standard-library code includes GWT-derived collections,
+Guava-derived unsigned arithmetic, and Boost-derived JVM math functions.
+The Boost text appears in section 5. Upstream third-party source inventory:
+https://github.com/JetBrains/kotlin/blob/v2.0.21/license/README.md
+The following origin statements are reproduced from that inventory:
+      - Origin: Derived from GWT, (C) 2007-08 Google Inc.
+
+      - Origin: Derived from Guava's UnsignedLongs, (C) 2011 The Guava Authors
+
+      - Origin: Derived from boost special math functions, Copyright Eric Ford & Hubert Holin 2001.
+
+
+Kotlin Coroutines 1.8.1 - Android and JVM core.
+JetBrains Annotations 23.0.0.
+Guava ListenableFuture 1.0.
+JSpecify 1.0.0.
+Distinct copyright notices from their matching source archives:
+com.google.guava:listenablefuture:1.0
+* Copyright (C) 2007 The Guava Authors
+org.jetbrains:annotations:23.0.0
+* Copyright 2000-2020 JetBrains s.r.o.
+* Copyright 2000-2021 JetBrains s.r.o.
+org.jspecify:jspecify:1.0.0
+* Copyright 2018-2020 The JSpecify Authors.
+* Copyright 2022 The JSpecify Authors.
+
+Emoji2 1.3.0 contains libs/repackaged.jar: FlatBuffers Java runtime 1.12.0
+(45 classes), plus four generated Noto Emoji metadata classes. Both packages
+are relocated to androidx.emoji2.text.flatbuffer. The generated metadata
+classes match the following upstream source revision after relocation:
+https://android.googlesource.com/platform/external/noto-fonts/+/5254d1e7e65c6826ee5a7a797ad6927c2714355d/emoji-compat-flatbuffers/src/java/androidx/text/emoji/flatbuffer/
+FlatBuffers upstream source/license:
+https://github.com/google/flatbuffers/tree/v1.12.0/java
+https://github.com/google/flatbuffers/blob/v1.12.0/LICENSE.txt
+Distinct copyright notices from FlatBuffers and generated metadata sources:
+* Copyright (C) 2017 The Android Open Source Project
+* Copyright 2014 Google Inc. All rights reserved.
+* Copyright 2017 Google Inc. All rights reserved.
+* Copyright 2019 Google Inc. All rights reserved.
+// Copyright 2008 Google Inc.  All rights reserved.
+
+The Apache terms below are reproduced once. They are byte-identical across
+the listed upstream license files. AndroidX embeds these terms without an
+appendix. The complete upstream appendices are retained separately below.
 
                                  Apache License
                            Version 2.0, January 2004
@@ -310,6 +512,9 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0.txt
 
    END OF TERMS AND CONDITIONS
 
+
+Upstream Apache appendix - kotlin-LICENSE
+Source: https://raw.githubusercontent.com/JetBrains/kotlin/v2.0.21/license/LICENSE.txt
    APPENDIX: How to apply the Apache License to your work.
 
       To apply the Apache License to your work, attach the following
@@ -335,89 +540,101 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0.txt
    See the License for the specific language governing permissions and
    limitations under the License.
 
+Upstream Apache appendix - cordova-LICENSE
+Source: https://raw.githubusercontent.com/apache/cordova-android/14.0.1/LICENSE
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2015-2024 Apache Cordova
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
+Upstream Apache appendix - coroutines
+Source: https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.8.1/LICENSE.txt
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2000-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+Upstream Apache appendix - annotations
+Source: https://raw.githubusercontent.com/JetBrains/java-annotations/23.0.0/LICENSE.txt
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2000-2016 JetBrains s.r.o.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
 ============================================================================
-3. ISC LICENSE
+4. CHROMIUM CODE REPACKAGED IN ANDROIDX WEBKIT - BSD
 ============================================================================
 
-Lucide Icons (new copies and retained drawings; see the per-icon inventory)
-Copyright (c) 2026 Lucide Icons and Contributors
-https://github.com/lucide-icons/lucide/blob/4efd7845f98665cbc764c055fa90f3ac526ffc90/LICENSE
-New copies use this immutable revision. Retained drawings use documented
-comparison revisions; their original import revisions are unknown.
-Feather-derived icons are subject to the MIT notice in section 1.
+AndroidX WebKit 1.14.0 includes org.chromium.support_lib_boundary and its
+util package. The AndroidX Apache license also applies to AndroidX code.
+Chromium source headers reference Chromium's BSD license. The boundary
+reflection utility matches Chromium 136.0.7103.60 byte for byte.
+This is a matching comparison revision, not an assertion that every boundary
+interface was imported from that one revision.
 
-Historical Lucide archive-restore (retained as archive-arrow-up)
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
-https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE
-Complete upstream notice: public/licenses/lucide-0.468.0.txt
-
-ISC License
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-============================================================================
-4. BOOST SOFTWARE LICENSE 1.0
-============================================================================
-
-Kotlin standard library 2.0.21 - Boost-derived JVM special math functions
-Copyright Eric Ford & Hubert Holin 2001.
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/README.md
-https://github.com/JetBrains/kotlin/blob/v2.0.21/license/third_party/boost_LICENSE.txt
-Included conservatively, including for builds for which the object-code
-exception in the license might apply.
-
-Boost Software License - Version 1.0 - August 17th, 2003
-
-Permission is hereby granted, free of charge, to any person or organization
-obtaining a copy of the software and accompanying documentation covered by
-this license (the "Software") to use, reproduce, display, distribute,
-execute, and transmit the Software, and to prepare derivative works of the
-Software, and to permit third-parties to whom the Software is furnished to
-do so, all subject to the following:
-
-The copyright notices in the Software and this entire statement, including
-the above license grant, this restriction and the following disclaimer,
-must be included in all copies of the Software, in whole or in part, and
-all derivative works of the Software, unless such copies or derivative
-works are solely in the form of machine-executable object code generated by
-a source language processor.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
-SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
-FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
-ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-============================================================================
-5. CHROMIUM BSD-3-CLAUSE LICENSE
-============================================================================
-
-Chromium support library boundary interfaces and utilities, repackaged in
-AndroidX WebKit 1.14.0 (org.chromium.support_lib_boundary and its util package).
-AndroidX's Apache 2.0 license and notices in section 2 continue to apply.
-
-Verified artifacts from Google's Maven repository:
-https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.14.0/webkit-1.14.0.aar
-SHA-256: 265604786ea1c9679e3f860f7f13072375c141f46db9092ed8ef5ecd599a516d
-https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.14.0/webkit-1.14.0-sources.jar
-SHA-256: 714bc9cebdba29d5e336e026367c50ff235bd0090e1949efcbd81537a213176e
-
-The AAR's META-INF/androidx/webkit/webkit/LICENSE.txt contains Apache 2.0.
-The matching source archive additionally contains the following distinct
-Chromium copyright notices, reproduced verbatim from its source headers:
-
+Distinct Chromium source copyright notices (verbatim):
 // Copyright 2018 The Chromium Authors
 // Copyright 2019 The Chromium Authors
 // Copyright 2020 The Chromium Authors
@@ -426,13 +643,7 @@ Chromium copyright notices, reproduced verbatim from its source headers:
 // Copyright 2024 The Chromium Authors
 // Copyright 2025 The Chromium Authors
 
-Those headers refer to Chromium's LICENSE. The full upstream text below
-is reproduced verbatim, including its own copyright notice, from:
-https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60/LICENSE
-The boundary utility BoundaryInterfaceReflectionUtil.java at that revision
-matches the 1.14.0 source archive byte for byte:
-https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60/android_webview/support_library/boundary_interfaces/src/org/chromium/support_lib_boundary/util/BoundaryInterfaceReflectionUtil.java
-
+Source: https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60/LICENSE?format=TEXT
 // Copyright 2015 The Chromium Authors
 //
 // Redistribution and use in source and binary forms, with or without
@@ -461,23 +672,373 @@ https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60/android
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+
 ============================================================================
-RELEASE VERIFICATION NOTE (not an upstream license)
+5. KOTLIN JVM MATH - BOOST SOFTWARE LICENSE 1.0
+============================================================================
 
-The supplied audit did not enumerate the 46 external Android runtime
-artifacts or provide their actual AAR/JAR notice resources. Check each
-resolved artifact for required license and NOTICE material and add anything
-missing, including repackaged code. The Kotlin compiler-only NOTICE is not
-included because the compiler was not identified as shipped in the APK.
+The Kotlin JVM special math implementations derive from Boost.
+The origin attribution is retained in section 3.
+Source: https://github.com/JetBrains/kotlin/blob/v2.0.21/license/third_party/boost_LICENSE.txt
+Boost Software License - Version 1.0 - August 17th, 2003
 
-Inline icon sources, retained modifications and applicable notices are
-documented in public/licenses/icon-sources.json. New copies are pinned;
-retained drawings do not have recorded original import revisions. Verify
-the provenance and licensing of launcher and splash PNGs. Confirm the
-runtime helper(s) actually present in the built web assets. No claim of
-verified asset ownership or exhaustive release compliance is made here.
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
 
-Build-only tooling is excluded based on the supplied audit; reassess any
-code from those tools that is distributed. This file does not replace the
-separate GPL-3.0 license or the obligation to provide corresponding source
-for each distributed release. Package the finalized notices with the APK.
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+============================================================================
+6. RETAINED ANDROID ROBOT VECTOR - CC BY 3.0
+============================================================================
+
+The retained drawable-v24/ic_launcher_foreground.xml template resource
+contains a modified Android robot. It is packaged even though the adaptive
+launcher references the separate mipmap PNG. The resource matches Capacitor's
+8.6.3 template byte for byte; the original modification date is not recorded.
+Google's Android robot attribution is included below.
+Source: https://developer.android.com/distribute/marketing-tools/brand-guidelines
+
+Android is a trademark of Google LLC.
+The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.
+
+License: https://creativecommons.org/licenses/by/3.0/
+Verbatim legal code from Creative Commons' archived upstream repository:
+https://raw.githubusercontent.com/cc-archive/legalcode-pre-2014-06-26/4d2de083a6dcc5095ed1a30885bc48f868b9bb55/by_3.0.txt
+
+Creative Commons Legal Code
+
+Attribution 3.0 Unported
+
+    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
+    LEGAL SERVICES. DISTRIBUTION OF THIS LICENSE DOES NOT CREATE AN
+    ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS
+    INFORMATION ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES
+    REGARDING THE INFORMATION PROVIDED, AND DISCLAIMS LIABILITY FOR
+    DAMAGES RESULTING FROM ITS USE.
+
+License
+
+THE WORK (AS DEFINED BELOW) IS PROVIDED UNDER THE TERMS OF THIS CREATIVE
+COMMONS PUBLIC LICENSE ("CCPL" OR "LICENSE"). THE WORK IS PROTECTED BY
+COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS
+AUTHORIZED UNDER THIS LICENSE OR COPYRIGHT LAW IS PROHIBITED.
+
+BY EXERCISING ANY RIGHTS TO THE WORK PROVIDED HERE, YOU ACCEPT AND AGREE
+TO BE BOUND BY THE TERMS OF THIS LICENSE. TO THE EXTENT THIS LICENSE MAY
+BE CONSIDERED TO BE A CONTRACT, THE LICENSOR GRANTS YOU THE RIGHTS
+CONTAINED HERE IN CONSIDERATION OF YOUR ACCEPTANCE OF SUCH TERMS AND
+CONDITIONS.
+
+1. Definitions
+
+ a. "Adaptation" means a work based upon the Work, or upon the Work and
+    other pre-existing works, such as a translation, adaptation,
+    derivative work, arrangement of music or other alterations of a
+    literary or artistic work, or phonogram or performance and includes
+    cinematographic adaptations or any other form in which the Work may be
+    recast, transformed, or adapted including in any form recognizably
+    derived from the original, except that a work that constitutes a
+    Collection will not be considered an Adaptation for the purpose of
+    this License. For the avoidance of doubt, where the Work is a musical
+    work, performance or phonogram, the synchronization of the Work in
+    timed-relation with a moving image ("synching") will be considered an
+    Adaptation for the purpose of this License.
+ b. "Collection" means a collection of literary or artistic works, such as
+    encyclopedias and anthologies, or performances, phonograms or
+    broadcasts, or other works or subject matter other than works listed
+    in Section 1(f) below, which, by reason of the selection and
+    arrangement of their contents, constitute intellectual creations, in
+    which the Work is included in its entirety in unmodified form along
+    with one or more other contributions, each constituting separate and
+    independent works in themselves, which together are assembled into a
+    collective whole. A work that constitutes a Collection will not be
+    considered an Adaptation (as defined above) for the purposes of this
+    License.
+ c. "Distribute" means to make available to the public the original and
+    copies of the Work or Adaptation, as appropriate, through sale or
+    other transfer of ownership.
+ d. "Licensor" means the individual, individuals, entity or entities that
+    offer(s) the Work under the terms of this License.
+ e. "Original Author" means, in the case of a literary or artistic work,
+    the individual, individuals, entity or entities who created the Work
+    or if no individual or entity can be identified, the publisher; and in
+    addition (i) in the case of a performance the actors, singers,
+    musicians, dancers, and other persons who act, sing, deliver, declaim,
+    play in, interpret or otherwise perform literary or artistic works or
+    expressions of folklore; (ii) in the case of a phonogram the producer
+    being the person or legal entity who first fixes the sounds of a
+    performance or other sounds; and, (iii) in the case of broadcasts, the
+    organization that transmits the broadcast.
+ f. "Work" means the literary and/or artistic work offered under the terms
+    of this License including without limitation any production in the
+    literary, scientific and artistic domain, whatever may be the mode or
+    form of its expression including digital form, such as a book,
+    pamphlet and other writing; a lecture, address, sermon or other work
+    of the same nature; a dramatic or dramatico-musical work; a
+    choreographic work or entertainment in dumb show; a musical
+    composition with or without words; a cinematographic work to which are
+    assimilated works expressed by a process analogous to cinematography;
+    a work of drawing, painting, architecture, sculpture, engraving or
+    lithography; a photographic work to which are assimilated works
+    expressed by a process analogous to photography; a work of applied
+    art; an illustration, map, plan, sketch or three-dimensional work
+    relative to geography, topography, architecture or science; a
+    performance; a broadcast; a phonogram; a compilation of data to the
+    extent it is protected as a copyrightable work; or a work performed by
+    a variety or circus performer to the extent it is not otherwise
+    considered a literary or artistic work.
+ g. "You" means an individual or entity exercising rights under this
+    License who has not previously violated the terms of this License with
+    respect to the Work, or who has received express permission from the
+    Licensor to exercise rights under this License despite a previous
+    violation.
+ h. "Publicly Perform" means to perform public recitations of the Work and
+    to communicate to the public those public recitations, by any means or
+    process, including by wire or wireless means or public digital
+    performances; to make available to the public Works in such a way that
+    members of the public may access these Works from a place and at a
+    place individually chosen by them; to perform the Work to the public
+    by any means or process and the communication to the public of the
+    performances of the Work, including by public digital performance; to
+    broadcast and rebroadcast the Work by any means including signs,
+    sounds or images.
+ i. "Reproduce" means to make copies of the Work by any means including
+    without limitation by sound or visual recordings and the right of
+    fixation and reproducing fixations of the Work, including storage of a
+    protected performance or phonogram in digital form or other electronic
+    medium.
+
+2. Fair Dealing Rights. Nothing in this License is intended to reduce,
+limit, or restrict any uses free from copyright or rights arising from
+limitations or exceptions that are provided for in connection with the
+copyright protection under copyright law or other applicable laws.
+
+3. License Grant. Subject to the terms and conditions of this License,
+Licensor hereby grants You a worldwide, royalty-free, non-exclusive,
+perpetual (for the duration of the applicable copyright) license to
+exercise the rights in the Work as stated below:
+
+ a. to Reproduce the Work, to incorporate the Work into one or more
+    Collections, and to Reproduce the Work as incorporated in the
+    Collections;
+ b. to create and Reproduce Adaptations provided that any such Adaptation,
+    including any translation in any medium, takes reasonable steps to
+    clearly label, demarcate or otherwise identify that changes were made
+    to the original Work. For example, a translation could be marked "The
+    original work was translated from English to Spanish," or a
+    modification could indicate "The original work has been modified.";
+ c. to Distribute and Publicly Perform the Work including as incorporated
+    in Collections; and,
+ d. to Distribute and Publicly Perform Adaptations.
+ e. For the avoidance of doubt:
+
+     i. Non-waivable Compulsory License Schemes. In those jurisdictions in
+        which the right to collect royalties through any statutory or
+        compulsory licensing scheme cannot be waived, the Licensor
+        reserves the exclusive right to collect such royalties for any
+        exercise by You of the rights granted under this License;
+    ii. Waivable Compulsory License Schemes. In those jurisdictions in
+        which the right to collect royalties through any statutory or
+        compulsory licensing scheme can be waived, the Licensor waives the
+        exclusive right to collect such royalties for any exercise by You
+        of the rights granted under this License; and,
+   iii. Voluntary License Schemes. The Licensor waives the right to
+        collect royalties, whether individually or, in the event that the
+        Licensor is a member of a collecting society that administers
+        voluntary licensing schemes, via that society, from any exercise
+        by You of the rights granted under this License.
+
+The above rights may be exercised in all media and formats whether now
+known or hereafter devised. The above rights include the right to make
+such modifications as are technically necessary to exercise the rights in
+other media and formats. Subject to Section 8(f), all rights not expressly
+granted by Licensor are hereby reserved.
+
+4. Restrictions. The license granted in Section 3 above is expressly made
+subject to and limited by the following restrictions:
+
+ a. You may Distribute or Publicly Perform the Work only under the terms
+    of this License. You must include a copy of, or the Uniform Resource
+    Identifier (URI) for, this License with every copy of the Work You
+    Distribute or Publicly Perform. You may not offer or impose any terms
+    on the Work that restrict the terms of this License or the ability of
+    the recipient of the Work to exercise the rights granted to that
+    recipient under the terms of the License. You may not sublicense the
+    Work. You must keep intact all notices that refer to this License and
+    to the disclaimer of warranties with every copy of the Work You
+    Distribute or Publicly Perform. When You Distribute or Publicly
+    Perform the Work, You may not impose any effective technological
+    measures on the Work that restrict the ability of a recipient of the
+    Work from You to exercise the rights granted to that recipient under
+    the terms of the License. This Section 4(a) applies to the Work as
+    incorporated in a Collection, but this does not require the Collection
+    apart from the Work itself to be made subject to the terms of this
+    License. If You create a Collection, upon notice from any Licensor You
+    must, to the extent practicable, remove from the Collection any credit
+    as required by Section 4(b), as requested. If You create an
+    Adaptation, upon notice from any Licensor You must, to the extent
+    practicable, remove from the Adaptation any credit as required by
+    Section 4(b), as requested.
+ b. If You Distribute, or Publicly Perform the Work or any Adaptations or
+    Collections, You must, unless a request has been made pursuant to
+    Section 4(a), keep intact all copyright notices for the Work and
+    provide, reasonable to the medium or means You are utilizing: (i) the
+    name of the Original Author (or pseudonym, if applicable) if supplied,
+    and/or if the Original Author and/or Licensor designate another party
+    or parties (e.g., a sponsor institute, publishing entity, journal) for
+    attribution ("Attribution Parties") in Licensor's copyright notice,
+    terms of service or by other reasonable means, the name of such party
+    or parties; (ii) the title of the Work if supplied; (iii) to the
+    extent reasonably practicable, the URI, if any, that Licensor
+    specifies to be associated with the Work, unless such URI does not
+    refer to the copyright notice or licensing information for the Work;
+    and (iv) , consistent with Section 3(b), in the case of an Adaptation,
+    a credit identifying the use of the Work in the Adaptation (e.g.,
+    "French translation of the Work by Original Author," or "Screenplay
+    based on original Work by Original Author"). The credit required by
+    this Section 4 (b) may be implemented in any reasonable manner;
+    provided, however, that in the case of a Adaptation or Collection, at
+    a minimum such credit will appear, if a credit for all contributing
+    authors of the Adaptation or Collection appears, then as part of these
+    credits and in a manner at least as prominent as the credits for the
+    other contributing authors. For the avoidance of doubt, You may only
+    use the credit required by this Section for the purpose of attribution
+    in the manner set out above and, by exercising Your rights under this
+    License, You may not implicitly or explicitly assert or imply any
+    connection with, sponsorship or endorsement by the Original Author,
+    Licensor and/or Attribution Parties, as appropriate, of You or Your
+    use of the Work, without the separate, express prior written
+    permission of the Original Author, Licensor and/or Attribution
+    Parties.
+ c. Except as otherwise agreed in writing by the Licensor or as may be
+    otherwise permitted by applicable law, if You Reproduce, Distribute or
+    Publicly Perform the Work either by itself or as part of any
+    Adaptations or Collections, You must not distort, mutilate, modify or
+    take other derogatory action in relation to the Work which would be
+    prejudicial to the Original Author's honor or reputation. Licensor
+    agrees that in those jurisdictions (e.g. Japan), in which any exercise
+    of the right granted in Section 3(b) of this License (the right to
+    make Adaptations) would be deemed to be a distortion, mutilation,
+    modification or other derogatory action prejudicial to the Original
+    Author's honor and reputation, the Licensor will waive or not assert,
+    as appropriate, this Section, to the fullest extent permitted by the
+    applicable national law, to enable You to reasonably exercise Your
+    right under Section 3(b) of this License (right to make Adaptations)
+    but not otherwise.
+
+5. Representations, Warranties and Disclaimer
+
+UNLESS OTHERWISE MUTUALLY AGREED TO BY THE PARTIES IN WRITING, LICENSOR
+OFFERS THE WORK AS-IS AND MAKES NO REPRESENTATIONS OR WARRANTIES OF ANY
+KIND CONCERNING THE WORK, EXPRESS, IMPLIED, STATUTORY OR OTHERWISE,
+INCLUDING, WITHOUT LIMITATION, WARRANTIES OF TITLE, MERCHANTIBILITY,
+FITNESS FOR A PARTICULAR PURPOSE, NONINFRINGEMENT, OR THE ABSENCE OF
+LATENT OR OTHER DEFECTS, ACCURACY, OR THE PRESENCE OF ABSENCE OF ERRORS,
+WHETHER OR NOT DISCOVERABLE. SOME JURISDICTIONS DO NOT ALLOW THE EXCLUSION
+OF IMPLIED WARRANTIES, SO SUCH EXCLUSION MAY NOT APPLY TO YOU.
+
+6. Limitation on Liability. EXCEPT TO THE EXTENT REQUIRED BY APPLICABLE
+LAW, IN NO EVENT WILL LICENSOR BE LIABLE TO YOU ON ANY LEGAL THEORY FOR
+ANY SPECIAL, INCIDENTAL, CONSEQUENTIAL, PUNITIVE OR EXEMPLARY DAMAGES
+ARISING OUT OF THIS LICENSE OR THE USE OF THE WORK, EVEN IF LICENSOR HAS
+BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+7. Termination
+
+ a. This License and the rights granted hereunder will terminate
+    automatically upon any breach by You of the terms of this License.
+    Individuals or entities who have received Adaptations or Collections
+    from You under this License, however, will not have their licenses
+    terminated provided such individuals or entities remain in full
+    compliance with those licenses. Sections 1, 2, 5, 6, 7, and 8 will
+    survive any termination of this License.
+ b. Subject to the above terms and conditions, the license granted here is
+    perpetual (for the duration of the applicable copyright in the Work).
+    Notwithstanding the above, Licensor reserves the right to release the
+    Work under different license terms or to stop distributing the Work at
+    any time; provided, however that any such election will not serve to
+    withdraw this License (or any other license that has been, or is
+    required to be, granted under the terms of this License), and this
+    License will continue in full force and effect unless terminated as
+    stated above.
+
+8. Miscellaneous
+
+ a. Each time You Distribute or Publicly Perform the Work or a Collection,
+    the Licensor offers to the recipient a license to the Work on the same
+    terms and conditions as the license granted to You under this License.
+ b. Each time You Distribute or Publicly Perform an Adaptation, Licensor
+    offers to the recipient a license to the original Work on the same
+    terms and conditions as the license granted to You under this License.
+ c. If any provision of this License is invalid or unenforceable under
+    applicable law, it shall not affect the validity or enforceability of
+    the remainder of the terms of this License, and without further action
+    by the parties to this agreement, such provision shall be reformed to
+    the minimum extent necessary to make such provision valid and
+    enforceable.
+ d. No term or provision of this License shall be deemed waived and no
+    breach consented to unless such waiver or consent shall be in writing
+    and signed by the party to be charged with such waiver or consent.
+ e. This License constitutes the entire agreement between the parties with
+    respect to the Work licensed here. There are no understandings,
+    agreements or representations with respect to the Work not specified
+    here. Licensor shall not be bound by any additional provisions that
+    may appear in any communication from You. This License may not be
+    modified without the mutual written agreement of the Licensor and You.
+ f. The rights granted under, and the subject matter referenced, in this
+    License were drafted utilizing the terminology of the Berne Convention
+    for the Protection of Literary and Artistic Works (as amended on
+    September 28, 1979), the Rome Convention of 1961, the WIPO Copyright
+    Treaty of 1996, the WIPO Performances and Phonograms Treaty of 1996
+    and the Universal Copyright Convention (as revised on July 24, 1971).
+    These rights and subject matter take effect in the relevant
+    jurisdiction in which the License terms are sought to be enforced
+    according to the corresponding provisions of the implementation of
+    those treaty provisions in the applicable national law. If the
+    standard suite of rights granted under applicable copyright law
+    includes additional rights not granted under this License, such
+    additional rights are deemed to be included in the License; this
+    License is not intended to restrict the license of any rights under
+    applicable law.
+
+
+Creative Commons Notice
+
+    Creative Commons is not a party to this License, and makes no warranty
+    whatsoever in connection with the Work. Creative Commons will not be
+    liable to You or any party on any legal theory for any damages
+    whatsoever, including without limitation any general, special,
+    incidental or consequential damages arising in connection to this
+    license. Notwithstanding the foregoing two (2) sentences, if Creative
+    Commons has expressly identified itself as the Licensor hereunder, it
+    shall have all rights and obligations of Licensor.
+
+    Except for the limited purpose of indicating to the public that the
+    Work is licensed under the CCPL, Creative Commons does not authorize
+    the use by either party of the trademark "Creative Commons" or any
+    related trademark or logo of Creative Commons without the prior
+    written consent of Creative Commons. Any permitted use will be in
+    compliance with Creative Commons' then-current trademark usage
+    guidelines, as may be published on its website or otherwise made
+    available upon request from time to time. For the avoidance of doubt,
+    this trademark restriction does not form part of this License.
+
+    Creative Commons may be contacted at http://creativecommons.org/.

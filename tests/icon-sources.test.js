@@ -53,13 +53,19 @@ test('every icon points to complete notices in the public build assets', async (
     assert.ok(icon.licenses.length, icon.id ?? icon.key);
     for (const file of icon.license_files) {
       assert.ok(inventory.license_sources[file], file);
+      assert.equal(file, 'licenses/THIRD_PARTY_LICENSES.txt');
+      assert.ok(['2.1', '2.2', '2.3'].includes(icon.license_section));
+      for (const source of icon.upstream_license_sources) {
+        assert.ok(inventory.license_sources[file].includes(source), source);
+      }
       const notice = await read(`public/${file}`);
+      assert.ok(notice.includes(`\n${icon.license_section} `), icon.license_section);
       assert.match(notice, /Copyright/);
       assert.match(notice, /Permission to use, copy, modify|Permission is hereby granted/);
       assert.match(notice, /THE SOFTWARE IS PROVIDED/);
     }
   }
-  const lucide = await read('public/licenses/lucide.txt');
+  const lucide = await read('public/licenses/THIRD_PARTY_LICENSES.txt');
   assert.match(lucide, /Lucide Icons and Contributors/);
   assert.match(lucide, /The MIT License \(MIT\)/);
   assert.match(lucide, /Cole Bemis/);
