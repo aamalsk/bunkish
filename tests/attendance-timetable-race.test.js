@@ -3,17 +3,10 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { fixture } from './helpers/android-device.js';
 import { appDom } from './helpers/app-dom.js';
+import { until } from './helpers/wait.js';
 import { captureAttendanceHistory, markClassAttendance, computeSubjectStats, getHistoricalClasses } from '../src/scripts/attendance/model.js';
 register(new URL('./helpers/raw-loader.js', import.meta.url));
 const { startApp } = await import('../src/scripts/app.js');
-const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(condition) {
-  for (let i = 0; i < 200; i++) {
-    if (condition()) return;
-    await tick();
-  }
-  throw new Error('App transition did not complete');
-}
 async function boot(t, decorateStores = stores => stores) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 2, 8, 59, 58) });
   const data = await fixture();

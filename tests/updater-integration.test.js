@@ -4,15 +4,12 @@ import { readFile } from 'node:fs/promises';
 import { register } from 'node:module';
 import { appDom } from './helpers/app-dom.js';
 import { fixture } from './helpers/android-device.js';
+import { until } from './helpers/wait.js';
 
 register(new URL('./helpers/raw-loader.js', import.meta.url));
 const { startApp } = await import('../src/scripts/app.js');
 const release = JSON.parse(await readFile(new URL('./fixtures/bunkish-release.json', import.meta.url), 'utf8'));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(condition) {
-  for (let i = 0; i < 100; i++) { if (condition()) return; await tick(); }
-  throw new Error('Updater transition did not complete');
-}
 async function boot(t, options = {}) {
   const device = await fixture(); const dom = await appDom();
   let back, progress, checks = 0, cleanup = 0, removed = false;

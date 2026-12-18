@@ -4,6 +4,7 @@ import { register } from 'node:module';
 import { Capacitor } from '@capacitor/core';
 import { fixture, interruptedFiles } from './helpers/android-device.js';
 import { appDom } from './helpers/app-dom.js';
+import { until } from './helpers/wait.js';
 import { createPortableFiles, parsePortableFiles } from '../src/scripts/storage/portable-storage.js';
 import { newAttendance, addDaysIso, localDateIso, captureAttendanceHistory,
   attendanceHistoryDates, computeSubjectStats, computeSemesterStats, markClassAttendance, getHistoricalClasses } from '../src/scripts/attendance/model.js';
@@ -24,13 +25,6 @@ test('startup reports a missing native plugin before onboarding or dataset acces
 });
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(condition) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (condition()) return;
-    await tick();
-  }
-  throw new Error('App transition did not complete');
-}
 const settings = '[data-view="settings"]';
 
 async function boot(t, setup = async () => {}, { updaterPlugin } = {}) {
