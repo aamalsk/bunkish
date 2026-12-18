@@ -15,10 +15,14 @@ beginning with licenses/ are relative to the app's bundled public assets.
 Per-icon provenance and adaptations are recorded in licenses/icon-sources.json.
 
 ============================================================================
-1. CAPACITOR AND EMITTED WEB RUNTIME CODE - MIT
+1. CAPACITOR AND EMITTED WEB RUNTIME CODE - MIT WITH NESTED EXCEPTIONS
 ============================================================================
 
 Capacitor core, Android runtime, native bridge and Android template 8.6.3.
+Capacitor's MIT license does not replace the licenses of incorporated code.
+FileUtils includes the MIT-licensed portions identified below. The Apache-2.0
+WebViewLocalServer and UriMatcher components are identified in section 3;
+the BSD-licensed AndroidProtocolHandler component is identified in section 4.
 The launcher/splash PNGs and launcher XML resources match the upstream
 android-template at this version byte for byte. This identifies their source;
 it does not assert independent Bunkish ownership of the template artwork.
@@ -36,6 +40,12 @@ Source: https://raw.githubusercontent.com/ionic-team/capacitor/8.6.3/LICENSE
 MIT License
 
 Copyright (c) 2017-present Drifty Co.
+
+Capacitor FileUtils - incorporated MIT-licensed code
+Source: https://github.com/ionic-team/capacitor/blob/8.6.3/android/capacitor/src/main/java/com/getcapacitor/FileUtils.java
+Portions adopted from react-native-image-crop-picker
+Copyright (c) 2017 Ivan Pusic
+The complete common MIT terms below apply with this copyright notice.
 
 
 Source: https://raw.githubusercontent.com/vitejs/vite/v8.4.0/LICENSE
@@ -97,7 +107,7 @@ The 35 shared icons and two welcome drawings are derived from Lucide and
 Tabler, as itemized in licenses/icon-sources.json. New copies are pinned to
 immutable revisions. For retained drawings, comparison revisions identify
 matching geometry; original import revisions were not recorded. Local
-adaptations are disclosed per icon, including the modified folder-symlink.
+adaptations are disclosed per icon in licenses/icon-sources.json.
 No undocumented historical import revision is asserted.
 
 All icon copyright notices, the Feather-derived icon list, and applicable
@@ -161,6 +171,20 @@ The MIT terms in section 1 apply with the preceding Paweł Kuna copyright notice
 ============================================================================
 3. ANDROID RUNTIME COMPONENTS - APACHE LICENSE 2.0
 ============================================================================
+
+Capacitor 8.6.3 also incorporates the following Apache-2.0 components:
+
+WebViewLocalServer
+Source: https://github.com/ionic-team/capacitor/blob/8.6.3/android/capacitor/src/main/java/com/getcapacitor/WebViewLocalServer.java
+Copyright 2015 Google Inc. All rights reserved.
+
+UriMatcher
+Source: https://github.com/ionic-team/capacitor/blob/8.6.3/android/capacitor/src/main/java/com/getcapacitor/UriMatcher.java
+Copyright (C) 2006 The Android Open Source Project
+
+The Apache License 2.0 reproduced in this section applies to these components
+with their preceding copyright notices. Their retained source headers
+identify these licenses independently of Capacitor's main MIT license.
 
 Resolved external AAR/JAR artifacts (metadata-only dependency constraints and
 build/test-only tools are excluded):
@@ -624,7 +648,7 @@ Source: https://raw.githubusercontent.com/JetBrains/java-annotations/23.0.0/LICE
 
 
 ============================================================================
-4. CHROMIUM CODE REPACKAGED IN ANDROIDX WEBKIT - BSD
+4. CHROMIUM CODE INCORPORATED IN CAPACITOR AND ANDROIDX WEBKIT - BSD
 ============================================================================
 
 AndroidX WebKit 1.14.0 includes org.chromium.support_lib_boundary and its
@@ -657,6 +681,59 @@ Source: https://chromium.googlesource.com/chromium/src/+/refs/tags/136.0.7103.60
 // in the documentation and/or other materials provided with the
 // distribution.
 //    * Neither the name of Google LLC nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+Capacitor 8.6.3 AndroidProtocolHandler - Chromium BSD-licensed code
+Source: https://github.com/ionic-team/capacitor/blob/8.6.3/android/capacitor/src/main/java/com/getcapacitor/AndroidProtocolHandler.java
+// Copyright 2012 The Chromium Authors. All rights reserved.
+
+The applicable BSD terms below are verified from the Google
+webview-local-server source trail, rather than inferred from the copyright
+year or substituted from the newer AndroidX WebKit comparison license.
+Google's import commit explicitly identifies Chromium revision
+69c31ffeff431458f299201d9f84dea153857355. Both the imported source and its
+adjacent LICENSE match that Chromium revision byte for byte. Google's
+subsequent fork matches early Capacitor's implementation after package and
+indentation changes. Capacitor's current implementation retains adapted
+code from that fork. These comparisons establish the source/license trail;
+they do not assert an otherwise undocumented exact Capacitor import date.
+Google import and its recorded Chromium source revision:
+https://github.com/google/webview-local-server/commit/5841d43bf23b05531eb195a803cc55ac55e1a519
+Google fork used for the early-Capacitor source comparison:
+https://github.com/google/webview-local-server/blob/47f126245ef1a9d285b23a41e81f4983311fd952/src/main/third_party/chromium/java/com/google/webviewlocalserver/third_party/chromium/AndroidProtocolHandler.java
+Early Capacitor comparison source:
+https://github.com/ionic-team/capacitor/blob/04562432e531052e3f89187e25536c6b902ddb9e/android/capacitor/src/main/java/com/getcapacitor/AndroidProtocolHandler.java
+Verified license sources (identical bytes):
+https://github.com/google/webview-local-server/blob/5841d43bf23b05531eb195a803cc55ac55e1a519/src/main/third_party/chromium/LICENSE
+https://chromium.googlesource.com/chromium/src/+/69c31ffeff431458f299201d9f84dea153857355/LICENSE?format=TEXT
+
+// Copyright 2014 The Chromium Authors. All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//    * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//    * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//    * Neither the name of Google Inc. nor the names of its
 // contributors may be used to endorse or promote products derived from
 // this software without specific prior written permission.
 //
