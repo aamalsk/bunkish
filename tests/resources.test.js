@@ -27,6 +27,7 @@ test('the entry point and fragments reference existing assets and unique IDs', a
 
   for (const [, reference] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     if (reference.startsWith('#')) assert.ok(ids.includes(reference.slice(1)), reference);
+    else if (reference.startsWith('/')) await access(path.join(root, 'public', reference));
     else await access(path.join(root, reference));
   }
   for (const [, references] of html.matchAll(/aria-(?:labelledby|controls)="([^"]+)"/g)) {
