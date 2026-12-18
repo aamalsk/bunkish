@@ -3,7 +3,12 @@ BUNKISH - THIRD-PARTY LICENSES AND NOTICES
 Bunkish's own code is licensed under GPL-3.0; see the separate repository
 LICENSE, also bundled unchanged as licenses/BUNKISH_LICENSE.txt.
 These notices apply to third-party code and assets distributed with Bunkish.
-They do not replace or change Bunkish's own license.
+They do not replace or change Bunkish's source code license. To the extent
+the project owner holds applicable rights, the Bunkish name and Bunkish-specific
+logo artwork are excluded from that GPL grant. Logo redistribution with
+unmodified official Bunkish releases is permitted; unrestricted branding or
+trademark usage rights are not granted. No registered trademark status is
+claimed. See licenses/BUNKISH_BRANDING.txt for the separate branding permissions.
 
 This inventory covers the resolved Android release runtime, bundled web code,
 inline icons, and Android launcher and splash resources. Identical terms are
@@ -23,10 +28,29 @@ Capacitor's MIT license does not replace the licenses of incorporated code.
 FileUtils includes the MIT-licensed portions identified below. The Apache-2.0
 WebViewLocalServer and UriMatcher components are identified in section 3;
 the BSD-licensed AndroidProtocolHandler component is identified in section 4.
-The launcher/splash PNGs and launcher XML resources match the upstream
-android-template at this version byte for byte. This identifies their source;
-it does not assert independent Bunkish ownership of the template artwork.
+The 11 splash PNGs, drawable launcher background, retained Android robot
+vector, and two adaptive launcher XML resources match the upstream template
+byte for byte. The robot's separate attribution appears in section 6.
+The launcher background color XML was adapted from the template to use black.
+The 15 launcher PNGs are Bunkish logo replacements, not Capacitor artwork.
 Source: https://github.com/ionic-team/capacitor/tree/8.6.3/android-template
+
+The original Bunkish logo was generated using ChatGPT, according to the
+project owner, and supplied as "Neon Green Calendar Check Icon.png". The
+header uses that supplied image unchanged. Codex used it as the reference
+for an image-generation edit; the selected polished variant is bundled as
+images/bunkish-logo-polished.png. All 15 launcher PNGs were derived from that
+variant with Pillow: LANCZOS resizing to round(90% of each square canvas),
+centered using integer offsets and alpha-composited onto opaque black.
+Both public logo PNGs are bundled. These assets were introduced in commit
+ff9203cba47b018fdb3a1464cef3bc61da21c850. Generation and import records establish
+the observed derivation. The owner identifies the original ChatGPT conversation
+as "Audit Results Summary" on December 18, 2026: an earlier AI-generated Bunkish
+logo was used as reference for a more positive design without the app name,
+followed by background removal to make it transparent. This original chat and
+reference artwork have not been independently reviewed. AI generation does not establish
+guaranteed copyright ownership, exclusivity, or non-infringement. No separate
+third-party artwork license was identified from the available records.
 
 Vite 8.4.0 and Rolldown 1.3.4 contribute the emitted module-preload polyfill.
 Their build-time dependency graphs are not included in this runtime inventory.

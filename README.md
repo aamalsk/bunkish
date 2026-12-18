@@ -55,7 +55,13 @@ Report problems through [GitHub Issues](https://github.com/aamalsk/bunkish/issue
 
 ## License and acknowledgements
 
-Bunkish is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for the full terms. Third-party components retain their respective licenses.
+Bunkish's application source code is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for the full terms.
+
+The Bunkish name and Bunkish-specific logo artwork have separate [branding permissions](BRANDING.md), also [bundled with the app](public/licenses/BUNKISH_BRANDING.txt). To the extent the project owner holds applicable rights, they are excluded from the source code's GPL grant. The logo may be redistributed as included with unmodified official Bunkish releases; unrestricted branding or trademark use, branding modified or unrelated products with the logo, and implying official endorsement are not permitted by that policy.
+
+The branding policy does not restrict GPL rights in the source code, revoke permissions already granted, change third-party licenses, or limit uses otherwise permitted by law. No registered trademark status is claimed. The logo's AI-generated provenance does not guarantee statutory copyright protection, ownership, exclusivity, originality, or non-infringement.
+
+Third-party code and artwork retain their respective licenses and attribution requirements. See [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), also [bundled with the app](public/licenses/THIRD_PARTY_LICENSES.txt), for the complete inventory and notices. The table and excerpts below cover selected components.
 
 | Component | License |
 | --- | --- |
